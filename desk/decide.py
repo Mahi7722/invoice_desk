@@ -114,7 +114,7 @@ def describe(issue, ctx):
     if i == "missing":
         what = (issue["found"] or "").replace("Missing ", "") or "some details"
         return dict(headline=f"It has no {what}", next="Ask the vendor for a complete invoice.", question="Do you have the missing details from somewhere else?",
-                    actions=[button("confirm", "Yes, continue"), button("reject", "No, send it back", True)],
+                    actions=([button("confirm", "Yes, continue")] if f.get("total") and f.get("invoice_number") else []) + [button("reject", "No, send it back", True)],
                     email=email(ctx, "Your invoice is missing some details", [
                         f"We received an invoice from you" + (f" for {total}" if f.get("total") else "") + f", but it has no {what}. We can't pay it without that.",
                         "Please send a corrected copy and we'll process it straight away."]))

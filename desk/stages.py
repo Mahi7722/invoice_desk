@@ -17,8 +17,8 @@ RANK = {"pass": 0, "note": 1, "review": 2, "fail": 3}
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 
-def check(id, label, result, text, field=None, found=None, expected=None):
-    return {"id": id, "label": label, "result": result, "text": text, "field": field, "found": found, "expected": expected}
+def check(id, label, result, text, field=None, found=None, expected=None, names=("On the invoice", "In our records")):
+    return {"id": id, "label": label, "result": result, "text": text, "field": field, "found": found, "expected": expected, "names": list(names)}
 
 
 def stage(key, title, summary, checks, **extra):
@@ -78,10 +78,10 @@ def check_invoice(ctx):
     if wrong:
         l = wrong[0]
         checks.append(check("sums", "Sums", "review", f"{l['description']}: {number(l['quantity'])} at {inr(l['unit_price'])} is {inr(l['quantity'] * l['unit_price'])}, but the invoice says {inr(l['amount'])}.",
-                            "lines", inr(l["amount"]), inr(l["quantity"] * l["unit_price"])))
+                            "lines", inr(l["amount"]), inr(l["quantity"] * l["unit_price"]), ("On the invoice", "Should be")))
     elif f["tax_included"] and total and net:
         if rows and abs(rows - total) > rules.ROUNDING:
-            checks.append(check("sums", "Sums", "review", f"The rows add up to {inr(rows)}, but the total says {inr(total)}.", "total", inr(total), inr(rows)))
+            checks.append(check("sums", "Sums", "review", f"The rows add up to {inr(rows)}, but the total says {inr(total)}.", "total", inr(total), inr(rows), ("Total says", "Rows add up to")))
         else:
             checks.append(check("sums", "Sums", "pass", f"The rows add up to the total of {inr(total)}.", "total"))
         rate = number(f["tax_rate"]) if f["tax_rate"] else "no"
@@ -89,9 +89,9 @@ def check_invoice(ctx):
     elif total and net:
         expected = net + (tax if tax is not None else net * (f["tax_rate"] or 0) / 100)
         if rows and abs(rows - net) > rules.ROUNDING and abs(rows - total) > rules.ROUNDING:
-            checks.append(check("sums", "Sums", "review", f"The rows add up to {inr(rows)}, but the subtotal says {inr(net)}.", "total", inr(net), inr(rows)))
+            checks.append(check("sums", "Sums", "review", f"The rows add up to {inr(rows)}, but the subtotal says {inr(net)}.", "total", inr(net), inr(rows), ("Subtotal says", "Rows add up to")))
         elif abs(expected - total) > rules.ROUNDING:
-            checks.append(check("sums", "Sums", "review", f"{inr(net)} plus tax should be {inr(expected)}, but the invoice asks for {inr(total)}.", "total", inr(total), inr(expected)))
+            checks.append(check("sums", "Sums", "review", f"{inr(net)} plus tax should be {inr(expected)}, but the invoice asks for {inr(total)}.", "total", inr(total), inr(expected), ("On the invoice", "Should be")))
         else:
             extra = f" plus {inr(total - net)} tax" if total - net > 1 else ""
             checks.append(check("sums", "Sums", "pass", f"Every row multiplies out, and {inr(net)}{extra} makes {inr(total)}.", "total"))
@@ -222,8 +222,8 @@ def find_order(ctx):
         return stage("order", title, f"A person confirmed {best['order']}.", checks, candidates=ranked)
     if sure:
         ctx["order"] = order_by_id(best["order"])
-        checks.append(check("order_confirm", "Likely order", "review", f"The items, quantity and amount point to {best['order']}, {best['title'].lower()}. We're {round(best['score'] * 100)}% sure, so a person confirms it.", "lines",
-                            "No order number", f"{best['order']} ({round(best['score'] * 100)}% match)"))
+        checks.append(check("order_confirm", "Likely order", "review", f"The items, quantity and amount point to {best['order']}, {best['title'].lower()} ({round(best['score'] * 100)}% match). Without an order number, a person always confirms.", "lines",
+                            "No order number", f"{best['order']} ({round(best['score'] * 100)}% match)", ("On the invoice", "Best match")))
         return stage("order", title, f"No order number, but it looks like {best['order']}.", checks, candidates=ranked)
     checks.append(check("order_missing", "Likely order", "review", "None of this vendor's open orders is a clear match.", "lines"))
     return stage("order", title, "No order number, and no clear match among the open orders.", checks, candidates=ranked)
@@ -271,11 +271,11 @@ def compare_with_paid(ctx):
         settled = f"{done} on {nice_date(e['settled_on'])}"
         if same_number and same_amount:
             text = f"Invoice {e['invoice_number']} for the same amount was already {settled}."
-            return check("duplicate", "Repeat invoice", "fail", text, "invoice_number", f["invoice_number"], "A number we haven't seen"), {"entry": e, "rows": rows(), "exact": True, "settled": settled}
+            return check("duplicate", "Repeat invoice", "fail", text, "invoice_number"), {"entry": e, "rows": rows(), "exact": True, "settled": settled}
         if same_amount and not other_month and (near_number or (same_month and same_order)):
             clue = [w for w, ok in (("almost the same number", near_number), ("the same service month", same_month), ("the same order", same_order), ("the same amount", True)) if ok]
             text = f"This is {e['invoice_number']} again, with a new number and date. It has {join_words(clue)}, and we {done} it on {nice_date(e['settled_on'])}."
-            return check("duplicate", "Repeat invoice", "fail", text, "invoice_number", f["invoice_number"], e["invoice_number"]), {"entry": e, "rows": rows(), "exact": False, "settled": settled}
+            return check("duplicate", "Repeat invoice", "fail", text, "invoice_number", f["invoice_number"], e["invoice_number"], ("This invoice", "Already " + done)), {"entry": e, "rows": rows(), "exact": False, "settled": settled}
         if same_number:
             text = f"We already have {e['invoice_number']} from this vendor, but for {inr(e['total'])}. This one asks for {inr(f['total'])}."
             return check("number_reused", "Repeat invoice", "review", text, "invoice_number", inr(f["total"]), inr(e["total"])), {"entry": e, "rows": rows(), "exact": False, "settled": settled}
@@ -311,7 +311,7 @@ def compare_prices(ctx):
     if worst:
         change, line, price = worst
         if change > rules.PRICE_TOLERANCE + 1e-9:
-            checks.append(check("price", "Prices", "review", f"{line['item']} costs {inr(price)}, but we agreed {inr(line['unit_price'])}. That's {change * 100:.1f}% more, and our limit is 2%.", "lines", inr(price), inr(line["unit_price"])))
+            checks.append(check("price", "Prices", "review", f"{line['item']} costs {inr(price)}, but we agreed {inr(line['unit_price'])}. That's {change * 100:.1f}% more, and our limit is 2%.", "lines", inr(price), inr(line["unit_price"]), ("On the invoice", "On the order")))
         elif change > 0.0005:
             checks.append(check("price", "Prices", "pass", f"{line['item']} costs {inr(price)} instead of {inr(line['unit_price'])}. That's {change * 100:.1f}% more, inside our 2% limit.", "lines", inr(price), inr(line["unit_price"])))
         else:
@@ -342,7 +342,7 @@ def compare_total(ctx):
         else:
             text = f"The order is worth {inr(value)}, but this invoice is for {inr(net)} before tax. That's {inr(over)} too much."
         usage["left_units"], usage["left_value"] = left_units, max(0, value - before)
-        return check("over_order", "Order total", "review", text, "total", inr(after), inr(value)), usage
+        return check("over_order", "Order total", "review", text, "total", inr(after), inr(value), ("Billed in total", "The order allows")), usage
     if before:
         text = f"{inr(before)} was billed before. With this invoice it's {inr(after)} of {inr(value)}, so there's room."
     elif abs(after - value) < 1:

@@ -1,3 +1,27 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Invoice Desk</title><meta name="viewport" content="width=device-width"></head>
-<body style="font:18px/1.5 system-ui;margin:15vh auto;max-width:34rem;padding:0 1rem"><h1>Invoice Desk</h1><p>The checking engine is live. The screens are on their way.</p><p id="s">Checking the connections…</p>
-<script>fetch('/api/health').then(r=>r.json()).then(h=>{document.getElementById('s').textContent='AI key: '+(h.ai_key_found?'found':'missing')+'. History: '+h.history+'.'})</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Desk</title>
+<meta name="description" content="Checks vendor invoices against your records and explains every decision.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/fira-sans-400.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="/fonts/bitter-650.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="#/">Invoice Desk</a>
+  <nav aria-label="Main">
+    <a href="#/" data-tab="home">Check<span class="roomy">&nbsp;an invoice</span></a>
+    <a href="#/dashboard" data-tab="dashboard">Dashboard</a>
+    <a href="#/records" data-tab="records">Records</a>
+  </nav>
+  <div class="health" id="health"></div>
+</div></header>
+<main id="view"></main>
+<noscript><p class="wrap">Invoice Desk needs JavaScript. Turn it on and reload the page.</p></noscript>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

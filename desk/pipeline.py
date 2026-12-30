@@ -104,7 +104,7 @@ def process(data, info, name, source, sample_id, history, save=True):
     def log(who, what):
         run["audit"].append({"at": now(), "who": who, "what": what})
 
-    log("Invoice Desk", f"Received {name}")
+    log("Invoice Desk", f"Received the sample \"{name}\"" if sample_id else f"Received {name}")
     yield {"event": "start", "run": {k: run[k] for k in ("id", "at", "name", "source", "file_url", "mime", "pages", "is_picture")}}
     yield {"event": "working", "key": "read"}
     ctx = {"resolved": {}, "ledger": [], "vendor": None, "order": None, "net": None, "fields": None}
@@ -121,7 +121,7 @@ def process(data, info, name, source, sample_id, history, save=True):
         first["ms"] = round((time.time() - started) * 1000)
         log("Invoice Desk", "Could not read the invoice")
     run["stages"].append(first)
-    yield {"event": "stage", "stage": first}
+    yield {"event": "stage", "stage": first, "fields": run.get("fields")}
 
     if first["status"] in ("fail", "review"):
         for key, title in TITLES[1:5]:

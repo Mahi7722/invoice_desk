@@ -166,9 +166,12 @@ def run_file(run_id):
 
 @app.post("/api/runs/<run_id>/answer")
 def answer_run(run_id):
-    run = find_run(run_id)
+    sent = request.get_json(silent=True) or {}
+    # Without a database this server may not remember the run, so the screen sends its own copy.
+    kept = sent.get("run") if not history.lasting else None
+    run = kept if isinstance(kept, dict) and kept.get("id") == run_id else find_run(run_id)
     try:
-        return jsonify(answer(run, str((request.get_json(silent=True) or {}).get("action", "")), history))
+        return jsonify(answer(run, str(sent.get("action", "")), history))
     except ValueError as problem:
         return jsonify(error=str(problem)), 409
 

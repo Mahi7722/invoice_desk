@@ -302,6 +302,8 @@ def compare_prices(ctx):
         seen.setdefault(best["item"], 0)
         seen[best["item"]] += line["quantity"] or 0
         price = line["unit_price"]
+        if price and f["tax_included"] and f["tax_rate"]:
+            price = price / (1 + f["tax_rate"] / 100)  # Orders are before tax, so take the tax out first.
         if price is None and line["quantity"] and ctx["net"] and len(f["lines"]) == 1:
             price = ctx["net"] / line["quantity"]
         if price:

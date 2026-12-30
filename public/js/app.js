@@ -20,7 +20,7 @@ async function begin(choice) {
   tab("home");
   scrollTo(0, 0);
   swap(view, h("div", { class: "wrap board" }, h("p", { class: "soft" }, "Opening the invoice…")));
-  const run = (current = new RunView(view));
+  const run = (current = new RunView(view, state.history_lasting));
   run.again = () => begin(choice);
   quiet = true;
   if (location.hash !== "#/run/new") location.hash = "#/run/new";
@@ -46,7 +46,7 @@ async function route() {
     else if (page === "run" && arg && arg !== "new") {
       tab("dashboard");
       document.title = "Invoice Desk";
-      const run = (current = new RunView(view));
+      const run = (current = new RunView(view, state.history_lasting));
       await run.replay(await getJSON(`/api/runs/${encodeURIComponent(arg)}`));
     } else {
       tab("home");

@@ -134,9 +134,39 @@ export class Viewer {
     const seen = (fields.regions || []).find((r) => r.field === name);
     if (seen) {
       const [top, left, bottom, right] = seen.box.map((v) => v / 1000);
-      if ((bottom - top) * (right - left) < 0.45) return { page: seen.page, x1: left, y1: top, x2: right, y2: bottom };
+      const box = { page: seen.page, x1: left, y1: top, x2: right, y2: bottom };
+      if ((bottom - top) * (right - left) < 0.45) return name === "lines" || name === "notes" ? box : this.#snap(box);
     }
     return null;
+  }
+
+  // The AI's boxes on a photo can be a few pixels off. Move them onto the nearest line of ink.
+  #snap(box) {
+    const source = this.leaves[box.page - 1]?.querySelector("canvas, img");
+    if (!source) return box;
+    if (this.inkOf !== source) {
+      const W = 900, H = Math.round((W * (source.height || source.naturalHeight)) / (source.width || source.naturalWidth));
+      const ctx = h("canvas", { width: W, height: H }).getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(source, 0, 0, W, H);
+      this.inkOf = source;
+      this.ink = { W, H, px: ctx.getImageData(0, 0, W, H).data };
+    }
+    const { W, H, px } = this.ink, grey = (x, y) => { const i = (y * W + x) * 4; return (px[i] * 3 + px[i + 1] * 6 + px[i + 2]) / 10; };
+    const x1 = Math.max(0, Math.round(box.x1 * W)), x2 = Math.min(W - 1, Math.round(box.x2 * W)), reach = Math.round(H * 0.035);
+    const from = Math.max(0, Math.round(box.y1 * H) - reach), to = Math.min(H - 1, Math.round(box.y2 * H) + reach);
+    let paper = 0;
+    for (let y = from; y <= to; y += 3) for (let x = x1; x <= x2; x += 5) paper = Math.max(paper, grey(x, y));
+    const bands = [];
+    for (let y = from, start = -1; y <= to + 1; y++) {
+      let dark = 0;
+      if (y <= to) for (let x = x1; x <= x2; x++) if (grey(x, y) < paper - 85) dark++;
+      const on = dark > (x2 - x1) * 0.045;
+      if (on && start < 0) start = y;
+      if (!on && start >= 0) { bands.push([start, y - 1]); start = -1; }
+    }
+    const middle = ((box.y1 + box.y2) / 2) * H;
+    const line = bands.filter(([a, b]) => b - a >= H * 0.0055 && b - a < H * 0.05).sort((p, q) => Math.abs((p[0] + p[1]) / 2 - middle) - Math.abs((q[0] + q[1]) / 2 - middle))[0];
+    return line ? { ...box, y1: line[0] / H, y2: line[1] / H } : box;
   }
 
   mark(name, fields) {

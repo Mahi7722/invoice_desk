@@ -57,6 +57,11 @@ def test_limits():
     expect("price 2.2% higher needs a person", run("clean", **labels(562))[0], "review", "price")
 
 
+def test_tax_inside_the_unit_price():
+    line = dict(READINGS["scan"]["lines"][0], unit_price=7.67)
+    expect("unit price with tax inside", run("scan", lines=[line])[0], "review", "order_confirm")
+
+
 def test_other_trouble():
     expect("unknown vendor", run("clean", vendor_name="Nobody Knows Ltd", vendor_gstin=None)[0], "review", "vendor_unknown")
     expect("blocked vendor", run("clean", vendor_name="Quillon Traders", vendor_gstin="29AAKCQ0000R1Z5")[0], "rejected", "vendor_blocked")

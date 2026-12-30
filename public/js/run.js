@@ -6,8 +6,9 @@ const STEPS = [["read", "Read the invoice"], ["invoice", "Check the invoice"], [
 const DOING = { read: "The AI is reading it", invoice: "Checking the details and sums", vendor: "Checking who sent it and where the money goes", order: "Looking for the order", compare: "Comparing it with the order and paid invoices", decide: "Making the decision" };
 
 export class RunView {
-  constructor(root) {
+  constructor(root, keep) {
     this.root = root;
+    this.keep = keep; // true when the server has a database
     this.stop = new AbortController();
     this.steps = new Map();
     this.fields = null;
@@ -166,7 +167,7 @@ export class RunView {
       if (action.id === "retry") return this.again?.();
       row.querySelectorAll("button").forEach((b) => (b.disabled = true));
       try {
-        const next = await getJSON(`/api/runs/${run.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: action.id }) });
+        const next = await getJSON(`/api/runs/${run.id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: action.id, run: this.keep ? undefined : run }) });
         this.run = next;
         this.viewer.marks.forEach((el) => el.classList.remove("review", "fail"));
         this.#settle(next, true);

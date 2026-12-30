@@ -86,7 +86,8 @@ def health():
     """Is everything connected? Add ?ai=1 to also send the AI a one-word test."""
     out = {"ai_key_found": bool(reader.api_key()), "models": reader.MODELS, "history": "database" if history.lasting else "temporary memory", "history_working": history.working()}
     if request.args.get("ai"):
-        out["ai_test"] = reader.test_connection()
+        wanted = request.args["ai"]
+        out["ai_test"] = reader.test_connection(wanted if wanted in reader.MODELS else None)
     return jsonify(out)
 
 

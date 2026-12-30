@@ -86,7 +86,8 @@ class BadFile(Exception):
 
 
 def api_key():
-    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    return re.sub(r"[^\x21-\x7e]", "", key).strip("\"'")  # Copying a key often brings along a space, quote or line break.
 
 
 def model_label(model):
@@ -199,25 +200,26 @@ def ask_gemini(data, mime):
     raise ReaderUnavailable("The AI reader is busy or over its free limit. " + "; ".join(skipped[:4]) + ".")
 
 
-def test_connection():
-    """A tiny request that shows whether the key works, without using an invoice."""
-    key = api_key()
+def test_connection(only=None):
+    """A tiny request that shows whether the key works, without using an invoice. Gives up after about nine seconds."""
+    key, notes, begun = api_key(), [], time.time()
     if not key:
         return {"ok": False, "message": "No key found. Add GEMINI_API_KEY in Vercel's settings, then deploy again."}
-    notes = []
-    for model in MODELS:
+    for model in [only] if only else MODELS:
+        left = 9 - (time.time() - begun)
+        if left < 1.5:
+            break
         started = time.time()
         try:
-            r = requests.post(f"{BASE_URL}/models/{model}:generateContent", headers={"x-goog-api-key": key}, timeout=(5, 20),
+            r = requests.post(f"{BASE_URL}/models/{model}:generateContent", headers={"x-goog-api-key": key}, timeout=(3, left),
                               json={"contents": [{"role": "user", "parts": [{"text": "Reply with the word ready."}]}]})
-        except requests.RequestException:
-            notes.append(f"{model}: no answer")
-            continue
-        if r.status_code == 200 and _answer_text(r.json()):
-            return {"ok": True, "model": model_label(model), "seconds": round(time.time() - started, 1), "skipped": notes,
-                    "message": f"{model_label(model)} answered in {time.time() - started:.1f} s."}
-        notes.append(f"{model}: {r.status_code} {_error_reason(r)[:110]}")
-    return {"ok": False, "message": "The key was found, but no model answered.", "skipped": notes}
+            if r.status_code == 200 and _answer_text(r.json()):
+                took = round(time.time() - started, 1)
+                return {"ok": True, "model": model_label(model), "seconds": took, "skipped": notes, "message": f"{model_label(model)} answered in {took} s."}
+            notes.append(f"{model_label(model)}: {r.status_code} {_error_reason(r)[:140]}".strip())
+        except Exception as problem:  # Whatever goes wrong here, the screen should say so.
+            notes.append(f"{model_label(model)}: {type(problem).__name__} after {time.time() - started:.1f} s")
+    return {"ok": False, "message": "The key was found, but no model answered. " + (notes[0] if notes else ""), "skipped": notes}
 
 
 # ---- Tidying the answer ------------------------------------------------------------------------------

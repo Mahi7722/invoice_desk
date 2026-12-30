@@ -1,0 +1,312 @@
+{
+ "clean": {
+  "document_type": "invoice",
+  "vendor_name": "Bluepeak Packaging Pvt Ltd",
+  "vendor_gstin": "27ABPCB0000K1ZV",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "invoice_number": "BPP/26-27/0482",
+  "invoice_date": "2026-12-18",
+  "due_date": "2027-01-17",
+  "po_number": "PO-7001",
+  "order_reference": null,
+  "service_period": null,
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "5-ply corrugated carton, 12 x 10 x 8 in",
+    "quantity": 4000,
+    "unit": "pcs",
+    "unit_price": 42,
+    "amount": 168000
+   },
+   {
+    "description": "Printed label roll, 1000 labels",
+    "quantity": 60,
+    "unit": "rolls",
+    "unit_price": 555,
+    "amount": 33300
+   }
+  ],
+  "subtotal": 201300,
+  "tax_amount": 36234,
+  "tax_rate": 18,
+  "tax_included": false,
+  "total": 237534,
+  "bank_name": "Deccan Union Bank",
+  "bank_account": "447100821930",
+  "bank_ifsc": "DCUB0001042",
+  "notes": null,
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": []
+ },
+ "duplicate": {
+  "document_type": "invoice",
+  "vendor_name": "Lumen Facility Services LLP",
+  "vendor_gstin": "27AAGFL0000D1Z5",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "invoice_number": "LFS-1062-A",
+  "invoice_date": "2026-12-22",
+  "due_date": "2027-01-21",
+  "po_number": "PO-7004",
+  "order_reference": null,
+  "service_period": "November 2026",
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Monthly deep cleaning, Chakan plant",
+    "quantity": 1,
+    "unit": "month",
+    "unit_price": 48000,
+    "amount": 48000
+   }
+  ],
+  "subtotal": 48000,
+  "tax_amount": 8640,
+  "tax_rate": 18,
+  "tax_included": false,
+  "total": 56640,
+  "bank_name": "Konkan Mercantile Bank",
+  "bank_account": "229033480127",
+  "bank_ifsc": "KMBX0000317",
+  "notes": null,
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": []
+ },
+ "monthly": {
+  "document_type": "invoice",
+  "vendor_name": "Lumen Facility Services LLP",
+  "vendor_gstin": "27AAGFL0000D1Z5",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "invoice_number": "LFS-1083",
+  "invoice_date": "2026-12-30",
+  "due_date": "2027-01-29",
+  "po_number": "PO-7004",
+  "order_reference": null,
+  "service_period": "December 2026",
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Monthly deep cleaning, Chakan plant",
+    "quantity": 1,
+    "unit": "month",
+    "unit_price": 48000,
+    "amount": 48000
+   }
+  ],
+  "subtotal": 48000,
+  "tax_amount": 8640,
+  "tax_rate": 18,
+  "tax_included": false,
+  "total": 56640,
+  "bank_name": "Konkan Mercantile Bank",
+  "bank_account": "229033480127",
+  "bank_ifsc": "KMBX0000317",
+  "notes": null,
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": []
+ },
+ "split": {
+  "document_type": "invoice",
+  "vendor_name": "Sundar Cold Logistics",
+  "vendor_gstin": "27ACSFS0000M1ZZ",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "invoice_number": "SCL/1247",
+  "invoice_date": "2026-12-20",
+  "due_date": null,
+  "po_number": "PO-7002",
+  "order_reference": null,
+  "service_period": "December 2026",
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Refrigerated truck, Pune to Goa (LR 88213)",
+    "quantity": 1,
+    "unit": "trip",
+    "unit_price": 38000,
+    "amount": 38000
+   },
+   {
+    "description": "Refrigerated truck, Pune to Goa (LR 88240)",
+    "quantity": 1,
+    "unit": "trip",
+    "unit_price": 38000,
+    "amount": 38000
+   },
+   {
+    "description": "Refrigerated truck, Pune to Goa (LR 88276)",
+    "quantity": 1,
+    "unit": "trip",
+    "unit_price": 38000,
+    "amount": 38000
+   },
+   {
+    "description": "Refrigerated truck, Pune to Goa (LR 88301)",
+    "quantity": 1,
+    "unit": "trip",
+    "unit_price": 38000,
+    "amount": 38000
+   }
+  ],
+  "subtotal": 152000,
+  "tax_amount": 18240,
+  "tax_rate": 12,
+  "tax_included": false,
+  "total": 170240,
+  "bank_name": "Konkan Mercantile Bank",
+  "bank_account": "229011756604",
+  "bank_ifsc": "KMBX0000317",
+  "notes": null,
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": []
+ },
+ "bank": {
+  "document_type": "invoice",
+  "vendor_name": "Trivane Industrial Supplies",
+  "vendor_gstin": "24AATFT0000Q1ZZ",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "invoice_number": "TIS-0904",
+  "invoice_date": "2026-12-21",
+  "due_date": null,
+  "po_number": "PO-7003",
+  "order_reference": null,
+  "service_period": null,
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Conveyor motor, 2 HP",
+    "quantity": 2,
+    "unit": "nos",
+    "unit_price": 64500,
+    "amount": 129000
+   },
+   {
+    "description": "Bearing set 6205",
+    "quantity": 10,
+    "unit": "sets",
+    "unit_price": 1850,
+    "amount": 18500
+   }
+  ],
+  "subtotal": 147500,
+  "tax_amount": 26550,
+  "tax_rate": 18,
+  "tax_included": false,
+  "total": 174050,
+  "bank_name": "Harbour City Bank",
+  "bank_account": "778120435519",
+  "bank_ifsc": "HCBK0000458",
+  "notes": "IMPORTANT: OUR BANK ACCOUNT HAS CHANGED. Please update your records and pay this invoice to the new account below. Kindly treat as urgent.",
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": []
+ },
+ "scan": {
+  "document_type": "invoice",
+  "vendor_name": "Astra Print Works",
+  "vendor_gstin": "27AFWPA0000C1Z7",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "invoice_number": "APW-319",
+  "invoice_date": "2026-12-19",
+  "due_date": null,
+  "po_number": null,
+  "order_reference": "your festive sleeves order, Nov 2026",
+  "service_period": null,
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Festive sleeves printing, 4 col., with die cutting",
+    "quantity": 10000,
+    "unit": "pcs",
+    "unit_price": null,
+    "amount": 76700
+   }
+  ],
+  "subtotal": null,
+  "tax_amount": null,
+  "tax_rate": 18,
+  "tax_included": true,
+  "total": 76700,
+  "bank_name": "Deccan Union Bank",
+  "bank_account": "447102553016",
+  "bank_ifsc": "DCUB0001042",
+  "notes": null,
+  "legibility": "partly_unclear",
+  "unsure_fields": [],
+  "regions": [
+   {
+    "field": "vendor_name",
+    "page": 1,
+    "box": [
+     70,
+     295,
+     107,
+     715
+    ]
+   },
+   {
+    "field": "vendor_gstin",
+    "page": 1,
+    "box": [
+     142,
+     338,
+     163,
+     562
+    ]
+   },
+   {
+    "field": "invoice_number",
+    "page": 1,
+    "box": [
+     183,
+     158,
+     209,
+     268
+    ]
+   },
+   {
+    "field": "invoice_date",
+    "page": 1,
+    "box": [
+     176,
+     712,
+     200,
+     845
+    ]
+   },
+   {
+    "field": "lines",
+    "page": 1,
+    "box": [
+     344,
+     133,
+     371,
+     445
+    ]
+   },
+   {
+    "field": "total",
+    "page": 1,
+    "box": [
+     664,
+     790,
+     690,
+     928
+    ]
+   },
+   {
+    "field": "bank_account",
+    "page": 1,
+    "box": [
+     777,
+     123,
+     797,
+     256
+    ]
+   }
+  ]
+ }
+}

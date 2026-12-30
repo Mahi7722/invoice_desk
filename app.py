@@ -175,12 +175,12 @@ def answer_run(run_id):
 
 @app.get("/api/try/<sample>")
 def try_sample(sample):
-    """Runs one sample without saving it. Handy for checking the live site before a demo."""
+    """Runs one sample without saving it. Handy for checking the live site before a demo. Add ?model= to try one AI model."""
     if sample not in SAMPLE_IDS:
         abort(404)
     data = (HERE / "samples" / f"{sample}.pdf").read_bytes()
-    run = None
-    for step in process(data, reader.inspect_file(data), sample, "sample", sample, history, save=False):
+    run, model = None, request.args.get("model")
+    for step in process(data, reader.inspect_file(data), sample, "sample", sample, history, save=False, models=[model] if model in reader.MODELS else None):
         run = step.get("run", run) if step["event"] == "decision" else run
     return jsonify(decision={k: run["decision"][k] for k in ("status", "label", "headline", "reasons", "question")}, reading=run.get("reading"),
                    stages=[{k: s[k] for k in ("title", "status", "summary", "ms")} for s in run["stages"]], fields=run.get("fields"), seconds=run["seconds"])

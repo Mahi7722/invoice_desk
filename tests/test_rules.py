@@ -17,7 +17,7 @@ def run(sample, history=None, source="sample", **changes):
     """Judge one sample, with some of its fields changed."""
     fields = copy.deepcopy(READINGS[sample])
     fields.update(changes)
-    pipeline.read_invoice = lambda data, info, sample_id, h: (reader.tidy(fields), {"how": "live", "reader": "Test", "seconds": 0, "note": None})
+    pipeline.read_invoice = lambda data, info, sample_id, h, models=None: (reader.tidy(fields), {"how": "live", "reader": "Test", "seconds": 0, "note": None})
     history = history or History()
     info, last = {"mime": "application/pdf", "pages": 1, "is_picture": False}, None
     for step in pipeline.process(b"x", info, sample, source, sample if source == "sample" else None, history):

@@ -94,7 +94,7 @@ def ledger_entry(run, ctx):
             "service_period": f["service_period"], "quantity": pay["units"], "net": pay["net"], "total": pay["amount"], "status": "approved", "settled_on": date.today().isoformat()}
 
 
-def process(data, info, name, source, sample_id, history, save=True):
+def process(data, info, name, source, sample_id, history, save=True, models=None):
     """A generator: yields one small message per step, so the screen can follow along live."""
     run = {"id": datetime.now(timezone.utc).strftime("%y%m%d") + secrets.token_hex(4), "at": now(), "source": source, "sample": sample_id, "name": name, "mime": info["mime"], "pages": info["pages"],
            "is_picture": info["is_picture"], "stages": [], "resolved": {}, "audit": []}
@@ -110,7 +110,7 @@ def process(data, info, name, source, sample_id, history, save=True):
     ctx = {"resolved": {}, "ledger": [], "vendor": None, "order": None, "net": None, "fields": None}
     try:
         started = time.time()
-        fields, reading = read_invoice(data, info, sample_id, history)
+        fields, reading = read_invoice(data, info, sample_id, history, models)
         ctx["fields"] = run["fields"] = fields
         run["reading"] = reading
         first = read_stage(fields, reading, info)

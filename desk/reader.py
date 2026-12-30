@@ -3,7 +3,7 @@
 The AI only reads. It never decides anything, so text hidden in an invoice cannot approve it.
 
 Free AI limits are small, so there are three safety nets, tried in order:
-  1. the next Gemini model, if one is busy or out of quota
+  1. the next Gemini model, if one is slow, busy or out of quota (the first good answer wins)
   2. an earlier reading of exactly the same file
   3. for the built-in samples only, a saved reading
 The screen always says which one was used.
@@ -15,6 +15,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import requests
@@ -23,10 +24,12 @@ from .text import digits, to_date, to_float
 
 BASE_URL = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
 MODELS = [m.strip() for m in os.environ.get(
-    "GEMINI_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash").split(",") if m.strip()]
+    "GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.6-flash").split(",") if m.strip()]
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 MAX_BYTES = 4 * 1024 * 1024
-TIME_LIMIT = 45
+PATIENCE = 6          # Seconds to wait for one model before asking the next one as well.
+TIME_LIMIT = 40       # Seconds before giving up on an upload.
+SAMPLE_TIME_LIMIT = 24  # Samples have a saved reading, so they can give up sooner.
 
 KEY_FIELDS = ["vendor_name", "vendor_gstin", "invoice_number", "invoice_date", "po_number", "service_period",
               "lines", "total", "bank_account", "notes"]
@@ -166,38 +169,55 @@ def _error_reason(response):
         return ""
 
 
-def ask_gemini(data, mime):
-    """Try each model in turn. Returns (fields, model used, notes about what was skipped)."""
-    key, started, skipped = api_key(), time.time(), []
+class _Skipped(Exception):
+    """This model can't help. The message says why."""
+
+
+def _ask_one(model, data, mime, key):
+    label = model_label(model)
+    for body in _bodies(data, mime):
+        try:
+            r = requests.post(f"{BASE_URL}/models/{model}:generateContent", json=body, headers={"x-goog-api-key": key}, timeout=(5, 32))
+        except requests.RequestException:
+            raise _Skipped(f"{label} did not answer")
+        if r.status_code == 200:
+            try:
+                return _parse(_answer_text(r.json()))
+            except ValueError:
+                raise _Skipped(f"{label} gave an unclear answer")
+        reason = _error_reason(r)
+        if r.status_code in (400, 401, 403) and "api key" in reason.lower():
+            raise ReaderUnavailable("Google did not accept the Gemini key. Check GEMINI_API_KEY in Vercel's settings.")
+        if r.status_code != 400:  # 400 means this model wants the request in another shape.
+            raise _Skipped(f"{label} was " + ("over its free limit" if r.status_code == 429 else f"unavailable ({r.status_code})"))
+    raise _Skipped(f"{label} refused the request")
+
+
+def ask_gemini(data, mime, models=None, limit=TIME_LIMIT):
+    """Ask the first model. If it fails, or is slow, ask the next one too. The first good answer wins.
+    Returns (fields, model used, notes about models that were skipped)."""
+    key = api_key()
     if not key:
         raise ReaderUnavailable("The AI reader has no key yet. Add GEMINI_API_KEY in Vercel's settings.")
-    for model in MODELS:
-        for body in _bodies(data, mime):
-            left = TIME_LIMIT - (time.time() - started)
-            if left < 4:
-                raise ReaderUnavailable("The AI reader took too long to answer.")
-            try:
-                r = requests.post(f"{BASE_URL}/models/{model}:generateContent", json=body,
-                                  headers={"x-goog-api-key": key}, timeout=(5, min(28, left)))
-            except requests.RequestException:
-                skipped.append(f"{model_label(model)} did not answer")
-                break
-            if r.status_code == 200:
+    waiting, running, skipped = list(models or MODELS), {}, []
+    begun = asked = time.time()
+    pool = ThreadPoolExecutor(max_workers=len(waiting))
+    try:
+        while time.time() - begun < limit:
+            if waiting and (not running or time.time() - asked > PATIENCE):
+                asked, model = time.time(), waiting.pop(0)
+                running[pool.submit(_ask_one, model, data, mime, key)] = model
+            if not running:
+                raise ReaderUnavailable("The AI reader is busy or over its free limit. " + "; ".join(skipped[:4]) + ".")
+            for job in wait(running, timeout=0.2, return_when=FIRST_COMPLETED).done:
+                model = running.pop(job)
                 try:
-                    return _parse(_answer_text(r.json())), model, skipped
-                except ValueError:
-                    skipped.append(f"{model_label(model)} gave an unclear answer")
-                    break
-            reason = _error_reason(r)
-            if r.status_code == 400 and "api key" not in reason.lower():
-                continue  # This model wants the request in another shape.
-            if r.status_code in (400, 401, 403) and "key" in reason.lower():
-                raise ReaderUnavailable("Google did not accept the Gemini key. Check GEMINI_API_KEY in Vercel's settings.")
-            skipped.append(f"{model_label(model)} was " + ("over its free limit" if r.status_code == 429 else f"unavailable ({r.status_code})"))
-            break
-        else:
-            skipped.append(f"{model_label(model)} refused the request")
-    raise ReaderUnavailable("The AI reader is busy or over its free limit. " + "; ".join(skipped[:4]) + ".")
+                    return job.result(), model, skipped + [f"{model_label(m)} was slow" for m in running.values()]
+                except _Skipped as why:
+                    skipped.append(str(why))
+        raise ReaderUnavailable("The AI reader took too long to answer.")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def test_connection(only=None):
@@ -264,12 +284,12 @@ def tidy(raw):
     return fields
 
 
-def read_invoice(data, info, sample_id, history):
+def read_invoice(data, info, sample_id, history, models=None):
     """Read one file. Returns the fields and a short note on how they were read."""
     mark = fingerprint(data)
     started = time.time()
     try:
-        raw, model, skipped = ask_gemini(data, info["mime"])
+        raw, model, skipped = ask_gemini(data, info["mime"], models, SAMPLE_TIME_LIMIT if sample_id else TIME_LIMIT)
         fields = tidy(raw)
         history.remember_reading(mark, fields)
         return fields, {"how": "live", "reader": model_label(model), "seconds": round(time.time() - started, 1), "note": "; ".join(skipped) or None}

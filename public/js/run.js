@@ -1,5 +1,5 @@
 // One invoice, either being checked live or opened again from the history.
-import { h, add, swap, icon, STATUS, inr, count, clock, seconds, wait, getJSON } from "/js/dom.js";
+import { h, add, swap, icon, STATUS, inr, count, clock, seconds, wait, getJSON, post, niceDate, localDay } from "/js/dom.js";
 import { Viewer } from "/js/viewer.js";
 
 const STEPS = [["read", "Read the invoice"], ["invoice", "Check the invoice"], ["vendor", "Check the vendor"], ["order", "Find the purchase order"], ["compare", "Compare"], ["decide", "Decide"]];
@@ -16,7 +16,8 @@ export class RunView {
   close() { this.stop.abort(); this.closed = true; }
 
   #frame(run, file) {
-    this.viewer = new Viewer(run.name, file ? null : run.file_url);
+    if (this.fileUrl) run = { ...run, file_url: this.fileUrl };
+    this.viewer = new Viewer(run.mail ? `${run.name}, from ${run.mail.name}` : run.name, file ? null : run.file_url);
     this.decision = h("section", { class: "decision", "aria-live": "polite" });
     this.list = h("ol", { class: "stages" }, STEPS.map(([key, title], i) => this.#step(key, title, i + 1)));
     this.after = h("div");
@@ -59,7 +60,7 @@ export class RunView {
         this.#settle(step.run, true);
       } else if (step.event === "error") {
         this.viewer?.scanning(false);
-        swap(this.decision, h("p", { class: "headline" }, step.error), h("div", { class: "again" }, h("a", { class: "btn", href: "#/" }, "Back to the tray")));
+        swap(this.decision, h("p", { class: "headline" }, step.error), h("div", { class: "again" }, h("a", { class: "btn", href: "#/" }, "Back to today")));
       }
     }
     if (!this.run && !this.closed) throw new Error("The connection dropped before the check finished. Nothing was approved. Run it again.");
@@ -115,7 +116,8 @@ export class RunView {
     await this.shown;
     if (this.closed) return;
     this.#marks(run);
-    this.viewer.stamp(run.decision.status, run.audit.at(-1).at, false);
+    this.viewer.stamp(run.decision.status, run.audit.find((a) => a.what.startsWith(STATUS[run.decision.status].word))?.at || run.at, false);
+    if (run.payment) this.viewer.stampPaid(run.payment.paid_on, false);
   }
 
   #settle(run, landing) {
@@ -142,13 +144,14 @@ export class RunView {
   }
 
   #decide(run) {
-    const d = run.decision, s = STATUS[d.status];
+    const d = run.decision, s = STATUS[d.status], paid = run.payment;
     const reasonIcon = { approved: "pass", review: "reviewFull", rejected: "fail" }[d.status], tone = { approved: "i-pass", review: "i-review", rejected: "i-fail" }[d.status];
     this.decision.className = `decision ${d.status}`;
     swap(this.decision,
-      h("p", { class: "verdict" }, icon(s.icon), s.word),
-      h("p", { class: "headline" }, d.headline),
-      h("p", { class: "next" }, d.next),
+      h("p", { class: "verdict" }, icon(s.icon), paid ? "Approved and paid" : s.word),
+      h("p", { class: "headline" }, paid ? `Paid ${inr(d.pay.amount)} on ${niceDate(paid.paid_on)}` : d.headline),
+      h("p", { class: "next" }, paid ? (paid.reference ? `Payment reference: ${paid.reference}` : "No payment reference was added.") : d.next),
+      d.status === "approved" ? this.#payment(run) : null,
       d.reasons?.length ? h("ul", { class: "why" }, d.reasons.map((r) => h("li", {}, icon(reasonIcon, tone), h("span", {}, r)))) : null,
       d.question ? this.#ask(run) : null,
       d.email ? this.#letter(d, run) : null,
@@ -156,7 +159,31 @@ export class RunView {
     swap(this.after,
       h("h2", {}, "What happened"),
       h("ol", { class: "log" }, run.audit.map((a) => h("li", {}, h("time", { datetime: a.at }, clock(a.at)), h("span", {}, a.who), h("span", {}, a.what)))),
-      h("div", { class: "again" }, h("a", { class: "btn primary", href: "#/" }, "Check another invoice"), h("a", { class: "btn", href: "#/dashboard" }, "See all runs")));
+      h("div", { class: "again" }, h("a", { class: "btn primary", href: "#/" }, "Back to today"), h("a", { class: "btn", href: "#/dashboard" }, "See all runs")));
+  }
+
+  // Approved is not the same as paid, so the app asks.
+  #payment(run) {
+    const problem = h("p", { class: "i-fail", hidden: true, role: "alert" });
+    const send = async (body, button) => {
+      button.disabled = true;
+      try {
+        const next = await post(`/api/runs/${run.id}/paid`, { ...body, run: this.keep ? undefined : run });
+        this.run = next;
+        this.#decide(next);
+        if (next.payment) this.viewer.stampPaid(next.payment.paid_on);
+        else this.viewer.paidMark?.remove();
+      } catch (e) {
+        problem.textContent = e.message;
+        problem.hidden = false;
+        button.disabled = false;
+      }
+    };
+    if (run.payment) return h("div", { class: "aside" }, h("button", { class: "linklike", type: "button", onclick: (e) => send({ undo: true }, e.currentTarget) }, "Undo, it wasn't paid"), problem);
+    const day = h("input", { type: "date", id: "paid-on", value: localDay(), max: localDay(), required: true }), ref = h("input", { type: "text", id: "paid-ref", maxlength: 60, placeholder: "Such as a UTR number", autocomplete: "off" });
+    return h("form", { class: "pay", onsubmit: (e) => { e.preventDefault(); send({ paid_on: day.value, reference: ref.value }, e.submitter || e.target.querySelector("button")); } },
+      h("p", {}, "Has this been paid?"),
+      h("div", { class: "row" }, h("label", { for: "paid-on" }, "Paid on", day), h("label", { for: "paid-ref", class: "grow" }, "Payment reference (optional)", ref), h("button", { class: "btn primary", type: "submit" }, "Mark as paid")), problem);
   }
 
   #ask(run) {
@@ -183,14 +210,21 @@ export class RunView {
   }
 
   #letter(d, run) {
-    const m = d.email, copy = h("button", { class: "btn small", type: "button" }, "Copy email");
+    const m = d.email, reply = run.reply || {}, done = (run.sent || []).find((x) => x.subject === m.subject), problem = h("p", { class: "i-fail", hidden: true, role: "alert" });
+    const send = h("button", { class: "btn small primary", type: "button", onclick: async () => {
+      send.disabled = true; send.textContent = "Sending…"; problem.hidden = true;
+      try { this.run = await post(`/api/runs/${run.id}/send`); this.#decide(this.run); } catch (e) { problem.textContent = e.message; problem.hidden = false; send.disabled = false; send.textContent = "Send this email"; }
+    } }, "Send this email");
+    const copy = h("button", { class: "btn small", type: "button" }, "Copy email");
     copy.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(`${m.subject}\n\n${m.body}`); copy.textContent = "Copied"; } catch { copy.textContent = "Select the text to copy it"; }
       setTimeout(() => (copy.textContent = "Copy email"), 2200);
     });
-    return h("details", { class: "letter", open: d.status === "rejected" }, h("summary", {}, `Email to ${run.vendor_name || "the vendor"}, ready to send`),
-      h("div", { class: "inside" }, h("dl", {}, h("dt", {}, "To"), h("dd", {}, m.to || "Add an address"), h("dt", {}, "Subject"), h("dd", {}, m.subject)), h("pre", {}, m.body),
-        h("div", { class: "row" }, copy, m.to ? h("a", { class: "btn small", href: `mailto:${m.to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}` }, "Open in your mail app") : null)));
+    const whom = reply.can && run.mail && d.issue !== "bank_account" ? run.mail.name : run.vendor_name || "the vendor";
+    return h("details", { class: "letter", open: d.status === "rejected" || !!done || (reply.can && d.status !== "approved") }, h("summary", {}, done ? `Email sent to ${done.to} at ${clock(done.at)}` : `Email to ${whom}, ready to send`),
+      h("div", { class: "inside" }, h("dl", {}, h("dt", {}, "To"), h("dd", {}, reply.to || m.to || "No address on file"), h("dt", {}, "Subject"), h("dd", {}, m.subject)), h("pre", {}, m.body),
+        h("div", { class: "row" }, reply.can && !done ? send : null, copy, m.to && !run.mail ? h("a", { class: "btn small", href: `mailto:${m.to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}` }, "Open in your mail app") : null),
+        run.mail && !reply.can && !done && reply.why ? h("p", { class: "soft", style: { marginTop: "10px", fontSize: "15px" } }, reply.why) : null, problem));
   }
 
   // ---- Steps
@@ -282,7 +316,7 @@ export class RunView {
 }
 
 // Reads the server's answer line by line as it arrives.
-async function* lines(body) {
+export async function* lines(body) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let rest = "";
   for (;;) {

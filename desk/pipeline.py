@@ -1,14 +1,15 @@
 """Runs one invoice through the six stages and reports each one the moment it finishes."""
 import base64
+import re
 import secrets
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from . import stages as st
 from .decide import decide
 from .reader import ReaderUnavailable, read_invoice
-from .records import PAID
-from .text import inr, nice_date
+from .records import Book
+from .text import inr, nice_date, to_date
 
 TITLES = [("read", "Read the invoice"), ("invoice", "Check the invoice"), ("vendor", "Check the vendor"),
           ("order", "Find the purchase order"), ("compare", "Compare"), ("decide", "Decide")]
@@ -38,6 +39,8 @@ def read_stage(f, reading, info):
     checks = []
     if f["document_type"] == "credit_note":
         checks.append(st.check("credit_note", "Document type", "review", "This is a credit note. It lowers what we owe, so a person should apply it to the right invoice."))
+    elif f["document_type"] == "invoice" and (f["total"] or 0) < 0:
+        checks.append(st.check("credit_note", "Document type", "review", "The total is below zero, so this works like a credit note. It lowers what we owe instead of asking for money.", "total"))
     elif f["document_type"] != "invoice":
         checks.append(st.check("not_invoice", "Document type", "fail", f"This looks like {kind}, not an invoice."))
     found = shown_fields(f)
@@ -75,39 +78,43 @@ def run_checks(ctx, on_start=lambda key: None):
         yield result
 
 
-def ledger_for(run_source, history):
-    """Samples are always judged against the same starting records, so a demo gives the same answer every time.
-    Uploads also see earlier approved uploads, so the same upload twice is caught."""
-    return PAID + (history.ledger() if run_source == "upload" else [])
+def ledger_for(run, book, history):
+    """Everything already settled. Samples don't see earlier runs, so a demo gives the same answer every time.
+    Real invoices do, so the same one arriving twice is caught."""
+    return book.paid + ([e for e in history.ledger() if e.get("run_id") != run["id"]] if run["source"] != "sample" else [])
 
 
 def summary_of(run):
     d, f = run["decision"], run.get("fields") or {}
     return {"id": run["id"], "at": run["at"], "source": run["source"], "name": run["name"], "vendor": run.get("vendor_name") or f.get("vendor_name"), "invoice_number": f.get("invoice_number"),
             "total": f.get("total"), "currency": f.get("currency", "INR"), "status": d["status"], "issue": d["issue"], "label": d["label"], "by": d["by"], "seconds": run["seconds"],
-            "paid": (d.get("pay") or {}).get("amount"), "question": d.get("question")}
+            "paid": (d.get("pay") or {}).get("amount"), "question": d.get("question"),
+            "pay_by": (d.get("pay") or {}).get("by"), "paid_on": (run.get("payment") or {}).get("paid_on"), "from": (run.get("mail") or {}).get("name")}
 
 
 def ledger_entry(run, ctx):
     f, pay = ctx["fields"], run["decision"]["pay"]
-    return {"invoice_number": f["invoice_number"], "vendor_id": ctx["vendor"]["id"], "po_id": ctx["order"]["id"] if ctx.get("order") else None, "invoice_date": f["invoice_date"],
+    return {"run_id": run["id"], "invoice_number": f["invoice_number"], "vendor_id": ctx["vendor"]["id"], "po_id": ctx["order"]["id"] if ctx.get("order") else None, "invoice_date": f["invoice_date"],
             "service_period": f["service_period"], "quantity": pay["units"], "net": pay["net"], "total": pay["amount"], "status": "approved", "settled_on": date.today().isoformat()}
 
 
-def process(data, info, name, source, sample_id, history, save=True, models=None):
+def process(data, info, name, source, sample_id, history, save=True, models=None, mail=None):
     """A generator: yields one small message per step, so the screen can follow along live."""
     run = {"id": datetime.now(timezone.utc).strftime("%y%m%d") + secrets.token_hex(4), "at": now(), "source": source, "sample": sample_id, "name": name, "mime": info["mime"], "pages": info["pages"],
            "is_picture": info["is_picture"], "stages": [], "resolved": {}, "audit": []}
     run["file_url"] = f"/samples/{sample_id}.pdf" if sample_id else f"/api/runs/{run['id']}/file"
+    if mail:
+        run["mail"] = mail
     begun = time.time()
 
     def log(who, what):
         run["audit"].append({"at": now(), "who": who, "what": what})
 
-    log("Invoice Desk", f"Received the sample \"{name}\"" if sample_id else f"Received {name}")
-    yield {"event": "start", "run": {k: run[k] for k in ("id", "at", "name", "source", "file_url", "mime", "pages", "is_picture")}}
+    log("Invoice Desk", f"Received the sample \"{name}\"" if sample_id else f"Received {name}" + (f" by email from {mail['name']}" if mail else ""))
+    yield {"event": "start", "run": {k: run[k] for k in ("id", "at", "name", "source", "file_url", "mime", "pages", "is_picture", "mail") if k in run}}
     yield {"event": "working", "key": "read"}
-    ctx = {"resolved": {}, "ledger": [], "vendor": None, "order": None, "net": None, "fields": None}
+    book = Book.current(history)
+    ctx = {"book": book, "by_mail": bool(mail), "resolved": {}, "ledger": [], "vendor": None, "order": None, "net": None, "fields": None}
     try:
         started = time.time()
         fields, reading = read_invoice(data, info, sample_id, history, models)
@@ -130,7 +137,7 @@ def process(data, info, name, source, sample_id, history, save=True, models=None
             yield {"event": "stage", "stage": skipped}
         ctx["fields"] = ctx["fields"] or {"invoice_number": None, "total": None}
     else:
-        ctx["ledger"] = ledger_for(source, history)
+        ctx["ledger"] = ledger_for(run, book, history)
         for result in run_checks(ctx):
             yield {"event": "working", "key": result["key"]}
             run["stages"].append(result)
@@ -139,7 +146,7 @@ def process(data, info, name, source, sample_id, history, save=True, models=None
     yield {"event": "working", "key": "decide"}
     finish(run, ctx, begun, log)
     if save:
-        if source == "upload":
+        if source != "sample":
             history.save_file(run["id"], info["mime"], base64.b64encode(data).decode())
             if run["decision"]["status"] == "approved":
                 history.add_to_ledger(run["id"], ledger_entry(run, ctx))
@@ -173,11 +180,42 @@ def answer(run, action, history):
         resolved[issue] = "part" if action == "part" else True
     run["resolved"] = resolved
     run["audit"].append({"at": now(), "who": "A person", "what": allowed[action]})
-    ctx = {"resolved": resolved, "ledger": ledger_for(run["source"], history), "vendor": None, "order": None, "net": None, "fields": run["fields"]}
+    book = Book.current(history)
+    ctx = {"book": book, "by_mail": bool(run.get("mail")), "resolved": resolved, "ledger": ledger_for(run, book, history), "vendor": None, "order": None, "net": None, "fields": run["fields"]}
     if run["stages"][1]["status"] != "skipped":
         run["stages"] = [run["stages"][0]] + list(run_checks(ctx))
     finish(run, ctx, None, lambda who, what: run["audit"].append({"at": now(), "who": who, "what": what}))
-    if run["source"] == "upload" and run["decision"]["status"] == "approved":
+    if run["source"] != "sample" and run["decision"]["status"] == "approved":
         history.add_to_ledger(run["id"], ledger_entry(run, ctx))
+    history.save_run(run, summary_of(run))
+    return run
+
+
+def mark_paid(run, paid_on, reference, history):
+    """A person says the money has gone out. The app records it. It never moves money itself."""
+    if run["decision"]["status"] != "approved":
+        raise ValueError("Only approved invoices can be marked as paid.")
+    if run.get("payment"):
+        raise ValueError("This invoice is already marked as paid.")
+    day = to_date(paid_on)
+    if not day or day > date.today() + timedelta(days=1):
+        raise ValueError("Choose the date it was paid. It can't be in the future.")
+    reference = re.sub(r"\s+", " ", str(reference or "")).strip()[:60]
+    run["payment"] = {"paid_on": day.isoformat(), "reference": reference or None}
+    run["audit"].append({"at": now(), "who": "A person", "what": f"Marked as paid on {nice_date(day)}" + (f", reference {reference}" if reference else "")})
+    return _keep_payment(run, history, "paid", day.isoformat())
+
+
+def undo_paid(run, history):
+    if not run.pop("payment", None):
+        raise ValueError("This invoice isn't marked as paid.")
+    run["audit"].append({"at": now(), "who": "A person", "what": "Undid the payment"})
+    return _keep_payment(run, history, "approved", date.today().isoformat())
+
+
+def _keep_payment(run, history, status, day):
+    entry = next((e for e in history.ledger() if e.get("run_id") == run["id"]), None)
+    if entry:
+        history.add_to_ledger(run["id"], {**entry, "status": status, "settled_on": day})
     history.save_run(run, summary_of(run))
     return run

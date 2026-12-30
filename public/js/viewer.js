@@ -1,5 +1,6 @@
 // Shows the invoice, draws boxes around what was read, and stamps the decision on it.
-import { h, add, swap, calm } from "/js/dom.js";
+import { h, swap, calm } from "/js/dom.js";
+import { INK, rubberStamp } from "/js/stamp.js";
 
 let library;
 const pdfjs = () => (library ??= import("/vendor/pdf.min.js").then((lib) => {
@@ -217,24 +218,41 @@ export class Viewer {
   }
   stamp(status, iso, land = true) {
     this.rubber?.remove();
+    this.paidMark?.remove();
     const leaf = this.leaves[0];
     if (!leaf) return;
-    const word = { approved: "APPROVED", review: "NEEDS REVIEW", rejected: "REJECTED" }[status];
-    const ink = { approved: "#13754a", review: "#b96500", rejected: "#b92d29" }[status];
-    const d = new Date(iso), date = d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
-    const size = status === "review" ? 31 : 48;
-    const spot = this.#emptySpot(0.42, 0.2);
-    this.rubber = h("div", { class: `rubber${land ? " lands" : ""}`, role: "img", "aria-label": `Stamped: ${word.toLowerCase()}`, style: { left: `${spot.x * 100}%`, top: `${spot.y * 100}%` } });
-    this.rubber.innerHTML = `<svg viewBox="0 0 320 124"><defs>
-      <filter id="edge" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="2" seed="8" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2"/></filter>
-      <filter id="wear"><feTurbulence type="fractalNoise" baseFrequency=".42" numOctaves="3" seed="21"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -5.2 3.55"/></filter>
-      <mask id="patchy"><rect width="320" height="124" fill="#fff" filter="url(#wear)"/></mask></defs>
-      <g mask="url(#patchy)"><g filter="url(#edge)" fill="${ink}"><rect x="6" y="6" width="308" height="112" rx="13" fill="none" stroke="${ink}" stroke-width="6.5"/>
-      <text x="160" y="${status === "review" ? 61 : 67}" text-anchor="middle" font-family="Archivo Black, Arial Black, sans-serif" font-size="${size}" letter-spacing=".5">${word}</text>
-      <text x="160" y="99" text-anchor="middle" font-family="Fira Sans, sans-serif" font-weight="600" font-size="22" letter-spacing="1.5">${date}</text></g></g></svg>`;
+    const [word, ink] = { approved: ["APPROVED", INK.green], review: ["NEEDS REVIEW", INK.amber], rejected: ["REJECTED", INK.red] }[status];
+    this.spot = this.#emptySpot(0.42, 0.2);
+    this.rubber = rubberStamp(word, iso, ink, { lands: land });
+    Object.assign(this.rubber.style, { left: `${this.spot.x * 100}%`, top: `${this.spot.y * 100}%` });
     leaf.append(this.rubber);
     if (land) this.#reveal(this.rubber);
   }
+  stampPaid(day, land = true) {
+    this.paidMark?.remove();
+    const leaf = this.leaves[0];
+    if (!leaf || !this.spot) return;
+    this.paidMark = rubberStamp("PAID", day, INK.blue, { lands: land, cls: "second" });
+    Object.assign(this.paidMark.style, { left: `${Math.max(24, this.spot.x * 100 - 24)}%`, top: `${this.spot.y * 100 + 9}%` });
+    leaf.append(this.paidMark);
+  }
+}
+
+// The first page of a PDF or photo, small, for the paper on the front page.
+export async function firstPage(url, mime, width = 420) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("no file");
+  const data = await r.arrayBuffer();
+  if (mime !== "application/pdf") {
+    const img = h("img", { alt: "", src: URL.createObjectURL(new Blob([data], { type: mime })) });
+    await img.decode();
+    return img;
+  }
+  const lib = await pdfjs(), doc = await lib.getDocument({ data, standardFontDataUrl: "/vendor/standard_fonts/", wasmUrl: "/vendor/wasm/", isEvalSupported: false }).promise;
+  const page = await doc.getPage(1), base = page.getViewport({ scale: 1 }), view = page.getViewport({ scale: width / base.width });
+  const canvas = h("canvas", { width: Math.floor(view.width), height: Math.floor(view.height) });
+  await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport: view }).promise;
+  return canvas;
 }
 
 function edges(words) {

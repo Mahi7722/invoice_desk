@@ -40,6 +40,10 @@ class MemoryBox:
                 elif op == "HSET":
                     self.tables.setdefault(key, {})[rest[0]] = rest[1]
                     out.append(1)
+                elif op == "HGET":
+                    out.append(self.tables.get(key, {}).get(rest[0]))
+                elif op == "DEL":
+                    out.append(int(self.values.pop(key, None) is not None or self.tables.pop(key, None) is not None))
                 elif op == "HVALS":
                     out.append(list(self.tables.get(key, {}).values()))
                 elif op == "PING":
@@ -85,6 +89,30 @@ class History:
     def working(self):
         return self._safe(("PING", PREFIX))[0] is not None if not self.lasting else self._safe(("GET", PREFIX + "ping"), ("SET", PREFIX + "ping", "1"))[1] == "OK"
 
+    # One-off values: the current records, an import waiting for a yes, the inbox position
+    def get_value(self, name):
+        body = self._safe(("GET", PREFIX + name))[0]
+        return json.loads(body) if body else None
+
+    def set_value(self, name, value, seconds=None):
+        command = ("SET", PREFIX + name, json.dumps(value, ensure_ascii=False))
+        return self._safe(command + (("EX", seconds) if seconds else ()))[0] == "OK"
+
+    def drop_value(self, name):
+        self._safe(("DEL", PREFIX + name))
+
+    # Named lists, such as the invoices waiting in the inbox
+    def put_items(self, table, items):
+        if items:
+            self._safe(*[("HSET", PREFIX + table, key, json.dumps(value, ensure_ascii=False)) for key, value in items.items()])
+
+    def items(self, table):
+        return [json.loads(r) for r in self._safe(("HVALS", PREFIX + table))[0] or []]
+
+    def item(self, table, key):
+        body = self._safe(("HGET", PREFIX + table, key))[0]
+        return json.loads(body) if body else None
+
     # Runs
     def save_run(self, run, summary):
         body = json.dumps(run, ensure_ascii=False, separators=(",", ":"))
@@ -93,6 +121,9 @@ class History:
     def get_run(self, run_id):
         body = self._safe(("GET", PREFIX + "run:" + run_id))[0]
         return json.loads(body) if body else None
+
+    def clear_runs(self):
+        self._safe(("DEL", PREFIX + "summaries"), ("DEL", PREFIX + "ledger"))
 
     def summaries(self):
         rows = self._safe(("HVALS", PREFIX + "summaries"))[0] or []

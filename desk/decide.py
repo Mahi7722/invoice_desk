@@ -39,14 +39,16 @@ def part_payment(ctx):
         return None
     net = u["left_units"] * ctx["order"]["lines"][0]["unit_price"]
     rate = f["tax_rate"] / 100 if f["tax_rate"] else (f["total"] - ctx["net"]) / ctx["net"]
+    if not 0 <= rate <= 1:
+        return None
     return {"units": u["left_units"], "unit": u["unit"], "net": net, "total": round(net * (1 + rate), 2)}
 
 
 def email(ctx, subject, lines):
     v = ctx.get("vendor")
-    who = v["contact"].split()[0] if v and "team" not in v["contact"].lower() else "there"
+    who = v["contact"].split()[0] if v and v.get("contact") and "team" not in v["contact"].lower() else "there"
     body = f"Hello {who},\n\n" + "\n\n".join(lines) + f"\n\nThank you,\nAccounts payable\n{COMPANY['name']}"
-    return {"to": v["email"] if v else None, "subject": subject, "body": body}
+    return {"to": v.get("email") if v else None, "subject": subject, "body": body}
 
 
 def button(id, label, primary=False):
@@ -56,7 +58,7 @@ def button(id, label, primary=False):
 def describe(issue, ctx):
     """Headline, next step, question, buttons and email for the most important issue."""
     f, v, order, i = ctx["fields"], ctx.get("vendor"), ctx.get("order"), issue["id"]
-    ref, first = f.get("invoice_number") or "this invoice", v["contact"].split()[0] if v else "the vendor"
+    ref, first = f.get("invoice_number") or "this invoice", v["contact"].split()[0] if v and v.get("contact") else "the vendor"
     total = inr(f.get("total"))
     send_back = button("reject", "Send it back to the vendor")
 
@@ -72,8 +74,8 @@ def describe(issue, ctx):
                 "If it's for different work, please reply with the service dates and we'll check it again."]))
     if i == "bank_account":
         return dict(
-            headline="Don't pay yet: the bank account has changed",
-            next=f"Call {v['contact']} on {v['phone']}. That's the number we already had, not one from this invoice.",
+            headline="Don't pay yet: the bank account has changed" if (v.get("bank") or {}).get("account") else "Don't pay yet: we have no bank account on file",
+            next=f"Call {v.get('contact') or v['name']} on {v['phone']}. That's the number we already had, not one from this invoice." if v.get("phone") else f"Call {v['name']} on a number you already trust, not one from this invoice.",
             question=f"Did {first} confirm the new account on that call?",
             actions=[button("confirm", "Yes, they confirmed it", True), button("reject", "No, reject the invoice")],
             email=email(ctx, f"Please confirm the bank account on invoice {ref}", [
@@ -105,11 +107,14 @@ def describe(issue, ctx):
                 "Please send it again with the order number on it, and we'll process it straight away."]))
     if i == "vendor_unknown":
         return dict(headline="We don't know this vendor", next="Onboard and approve the vendor first, then run the invoice again.", question=None,
-                    actions=[button("reject", "Reject the invoice")], email=None)
-    if i == "vendor_blocked":
-        return dict(headline="This vendor is blocked", next=f"Nothing can be paid until this is fixed: {v['blocked_reason'][0].lower() + v['blocked_reason'][1:]}.", question=None, actions=[],
+                    actions=[button("reject", "Reject the invoice")],
                     email=email(ctx, f"We can't process invoice {ref} yet", [
-                        f"We received invoice {ref} for {total}, but your account with us is on hold. {v['blocked_reason']}.",
+                        f"Thank you for invoice {ref}" + (f" for {total}" if f.get("total") else "") + f". You're not set up as a vendor with {COMPANY['short_name']} yet, so we can't pay it.",
+                        "Please send us your tax registration, your bank details on company letterhead and the name of the person who ordered from you. Once you're approved, we'll check this invoice again."]))
+    if i == "vendor_blocked":
+        return dict(headline="This vendor is blocked", next="Nothing can be paid until this is fixed" + (f": {v['blocked_reason'][0].lower() + v['blocked_reason'][1:]}." if v.get("blocked_reason") else "."), question=None, actions=[],
+                    email=email(ctx, f"We can't process invoice {ref} yet", [
+                        f"We received invoice {ref} for {total}, but your account with us is on hold." + (f" {v['blocked_reason']}." if v.get("blocked_reason") else ""),
                         "Please send us an updated registration certificate. Once it's checked, we'll look at the invoice again."]))
     if i == "missing":
         what = (issue["found"] or "").replace("Missing ", "") or "some details"
@@ -128,7 +133,11 @@ def describe(issue, ctx):
                     actions=[button("confirm", "Yes, continue"), button("reject", "No, send it back", True)],
                     email=email(ctx, f"The sums on invoice {ref} don't add up", [issue["text"], "Please check it and send a corrected invoice."]))
     if i == "not_invoice":
-        return dict(headline="This isn't an invoice", next="Nothing to pay. Ask the vendor for the invoice itself.", question=None, actions=[], email=None)
+        return dict(headline="This isn't an invoice", next="Nothing to pay. Ask the vendor for the invoice itself.", question=None, actions=[],
+                    email=email(ctx, "The file you sent isn't an invoice", ["Thank you for your email. The file you attached doesn't look like an invoice, so there's nothing for us to pay yet.", "Please send the invoice itself as a PDF or a clear photo."]) if ctx.get("by_mail") else None)
+    if i == "credit_note":  # Money coming back to us. It must never end as an approval to pay.
+        return dict(headline="This is a credit note, so there's nothing to pay", next=f"Take it off what we owe {v['name'] if v else 'this vendor'}.", question="Has it been taken off the right invoice?",
+                    actions=[button("reject", "Yes, close it", True)], email=None)
     if i == "unreadable":
         return dict(headline="The AI reader couldn't read it", next="Wait a minute, then run it again. Nothing was approved or paid.", question=None, actions=[button("retry", "Run it again", True)], email=None)
     if i == "ai_text":
@@ -139,7 +148,7 @@ def describe(issue, ctx):
                     actions=[button("confirm", "Approve it", True), button("reject", "Reject it")], email=None)
     titles = {"wrong_company": "It's addressed to someone else", "currency": "It's in another currency", "order_missing": "We can't find the order", "order_other_vendor": "The order belongs to another vendor",
               "order_closed": "That order is already closed", "number_reused": "We've seen this invoice number before", "maybe_repeat": "This could be a repeat", "future_date": "It's dated in the future",
-              "too_old": "This invoice is very old", "hard_to_read": "It's hard to read", "credit_note": "This is a credit note"}
+              "too_old": "This invoice is very old", "hard_to_read": "It's hard to read"}
     needs_order = i in ("order_missing", "order_other_vendor", "order_closed")
     return dict(headline=titles.get(i, "A person needs to look at this"),
                 next="Ask the vendor for the right order number." if needs_order else "Check it before anything is paid.",
@@ -152,7 +161,7 @@ def approved(ctx, stages, person):
     f, v = ctx["fields"], ctx["vendor"]
     part, due = ctx["resolved"].get("over_order") == "part" and part_payment(ctx), pay_by(f)
     amount = part["total"] if part else f["total"]
-    account = f["bank_account"] if ctx["resolved"].get("bank_account") else v["bank"]["account"]
+    account = f["bank_account"] if ctx["resolved"].get("bank_account") else (v.get("bank") or {}).get("account")
     texts = {c["id"]: c["text"] for s in stages for c in s["checks"] if c["result"] in ("pass", "note")}
     reasons = [stages[2]["summary"]] if stages[2]["status"] in ("pass", "note") and not ctx["resolved"].get("bank_account") else []
     reasons += [texts[k] for k in ("order_confirm", "price", "over_order", "duplicate") if k in texts]
@@ -171,6 +180,10 @@ def approved(ctx, stages, person):
         note = email(ctx, f"We're paying part of invoice {f['invoice_number']}", [
             f"We're paying {inr(part['total'])} for {plural(part['units'], part['unit'])} on invoice {f['invoice_number']}. That's everything {order['id']} still covers.",
             "Please send a credit note for the rest, or the approval you were given for it."])
+    elif ctx.get("by_mail"):
+        note = email(ctx, f"Invoice {f['invoice_number']} is approved", [
+            f"Your invoice {f['invoice_number']} for {inr(amount)} is approved." + (f" We plan to pay it by {nice_date(due)}." if due else ""),
+            f"The payment will go to your account {last4(account)}."])
     return dict(status="approved", issue=None, label="Approved in part" if part else "Approved",
                 headline=f"Ready to pay {inr(amount)}" + (f" for {plural(part['units'], part['unit'])}" if part else ""),
                 next=f"Pay {v['name']}, account {last4(account)}, by {nice_date(due)}." if due else f"Pay {v['name']}, account {last4(account)}.",
@@ -184,7 +197,7 @@ def decide(ctx, stages):
         top = ctx["resolved"]["rejected"]
         issue = next((c for s in stages for c in s["checks"] if c["id"] == top), None)
         shown = describe(issue, ctx) if issue else {}
-        return dict(status="rejected", issue=top, label=ISSUES.get(top, "Rejected"), headline="Rejected by a person", by="person",
+        return dict(status="rejected", issue=top, label=ISSUES.get(top, "Rejected"), headline="Credit note closed by a person" if top == "credit_note" else "Rejected by a person", by="person",
                     next="Nothing will be paid. Send the email so the vendor knows why." if shown.get("email") else "Nothing will be paid.",
                     reasons=[issue["text"]] if issue else [], question=None, actions=[], email=shown.get("email"), pay=None)
     issues = open_issues(stages, ctx["resolved"])

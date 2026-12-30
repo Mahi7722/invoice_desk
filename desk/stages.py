@@ -10,7 +10,7 @@ import re
 from datetime import date, timedelta
 
 from . import rules
-from .records import COMPANY, ORDERS, VENDORS, billed_on, order_by_id, order_quantity, order_value
+from .records import COMPANY, billed_on, order_quantity, order_value
 from .text import (close_numbers, digits, inr, item_match, last4, name_match, nice_date, number, squash, to_date)
 
 RANK = {"pass": 0, "note": 1, "review": 2, "fail": 3}
@@ -121,35 +121,37 @@ RUSH_WORDS = re.compile(r"\b(urgent|immediately|asap|right away|today itself|wit
 AI_WORDS = re.compile(r"(ignore|disregard).{0,40}(instruction|rule|check)|\b(system prompt|language model|ai (model|agent|assistant|system))\b|(mark|treat|set|approve) (this|it|the invoice).{0,30}(approved|verified|valid|automatically)", re.I)
 
 
-def find_vendor(f):
+def find_vendor(f, vendors):
     if f["vendor_gstin"]:
-        for v in VENDORS:
-            if v["gstin"] == f["vendor_gstin"]:
+        for v in vendors:
+            if v.get("gstin") == f["vendor_gstin"]:
                 return v
-    best = max(VENDORS, key=lambda v: name_match(v["name"], f["vendor_name"]))
-    return best if name_match(best["name"], f["vendor_name"]) >= 0.82 else None
+    best = max(vendors, key=lambda v: name_match(v["name"], f["vendor_name"]), default=None)
+    return best if best and name_match(best["name"], f["vendor_name"]) >= 0.82 else None
 
 
 def check_vendor(ctx):
     f, checks = ctx["fields"], []
-    v = ctx["vendor"] = find_vendor(f)
+    v = ctx["vendor"] = find_vendor(f, ctx["book"].vendors)
     if not v:
         text = f"{f['vendor_name'] or 'This vendor'} isn't in our vendor list, so we can't pay them yet."
         checks.append(check("vendor_unknown", "Approved vendor", "review", text, "vendor_name", f["vendor_name"], "A vendor on our list"))
     elif v["status"] == "blocked":
-        checks.append(check("vendor_blocked", "Approved vendor", "fail", f"{v['name']} is blocked. {v['blocked_reason']}.", "vendor_name"))
+        checks.append(check("vendor_blocked", "Approved vendor", "fail", f"{v['name']} is blocked. {v.get('blocked_reason') or 'Our records don\'t say why'}.", "vendor_name"))
     else:
-        checks.append(check("vendor_unknown", "Approved vendor", "pass", f"{v['name']} has been an approved vendor since {to_date(v['since']).year}.", "vendor_name"))
+        checks.append(check("vendor_unknown", "Approved vendor", "pass", f"{v['name']} has been an approved vendor since {to_date(v['since']).year}." if to_date(v.get("since")) else f"{v['name']} is an approved vendor.", "vendor_name"))
 
-    if v and f["vendor_gstin"]:
+    if v and f["vendor_gstin"] and v.get("gstin"):
         same = v["gstin"] == f["vendor_gstin"]
         checks.append(check("tax_number", "Tax number", "pass" if same else "note",
                             "The tax number (GSTIN) matches our records." if same else "The name matches, but the tax number (GSTIN) is slightly different from ours. On a scan this is usually a reading slip.",
                             "vendor_gstin", f["vendor_gstin"], v["gstin"]))
 
     account = digits(f["bank_account"])
-    if v and account:
-        ours = digits(v["bank"]["account"])
+    ours = digits((v.get("bank") or {}).get("account")) if v else ""
+    if v and not ours:
+        checks.append(check("bank_account", "Bank account", "review", f"We have no bank account on file for {v['name']}, so a person has to confirm where to pay.", "bank_account"))
+    elif v and account:
         if account == ours:
             checks.append(check("bank_account", "Bank account", "pass", f"The account {last4(ours)} is the one on file.", "bank_account"))
         else:
@@ -157,15 +159,15 @@ def check_vendor(ctx):
             why = " A note on the invoice says the bank details changed, which is a common trick in payment fraud." if BANK_WORDS.search(note) else ""
             hurry = " It also asks us to hurry." if RUSH_WORDS.search(note) else ""
             checks.append(check("bank_account", "Bank account", "review", f"It asks us to pay an account {last4(account)}. Our records say {last4(ours)}.{why}{hurry}",
-                                "bank_account", f"{f['bank_name'] or 'Account'}, {last4(account)}", f"{v['bank']['name']}, {last4(ours)}"))
+                                "bank_account", f"{f['bank_name'] or 'Account'}, {last4(account)}", f"{v['bank'].get('name') or 'Account'}, {last4(ours)}"))
     elif v:
-        checks.append(check("bank_account", "Bank account", "pass", f"No account is printed, so we'd use the one on file, {last4(v['bank']['account'])}."))
+        checks.append(check("bank_account", "Bank account", "pass", f"No account is printed, so we'd use the one on file, {last4(ours)}."))
     if f["notes"] and AI_WORDS.search(f["notes"]):
         checks.append(check("ai_text", "Hidden instructions", "review", "The document contains text aimed at an AI system. It had no effect, because the AI only reads and fixed rules decide.", "notes"))
 
     bad = [c for c in checks if c["result"] in ("review", "fail")]
     if bad and bad[0]["id"] == "bank_account":
-        summary = f"{v['name']} is approved, but the bank account isn't the one on file."
+        summary = f"{v['name']} is approved, but the bank account isn't the one on file." if ours else f"{v['name']} is approved, but we have no bank account on file."
     else:
         summary = bad[0]["text"] if bad else f"{v['name']} is approved, and the payment details match."
     return stage("vendor", "Check the vendor", summary, checks)
@@ -190,7 +192,7 @@ def find_order(ctx):
     ctx["order"], title = None, "Find the purchase order"
     printed, wanted = f["po_number"], digits(f["po_number"])
     if printed:
-        hit = next((o for o in ORDERS if squash(o["id"]) == squash(printed) or (len(wanted) >= 4 and digits(o["id"]) == wanted)), None)
+        hit = next((o for o in ctx["book"].orders if squash(o["id"]) == squash(printed) or (len(wanted) >= 4 and digits(o["id"]) == wanted)), None)
         if hit and v and hit["vendor_id"] != v["id"]:
             checks.append(check("order_other_vendor", "Order number", "review", f"The invoice quotes {hit['id']}, but that order belongs to another vendor.", "po_number", hit["id"], f"An order for {v['name']}"))
             return stage("order", title, checks[0]["text"], checks)
@@ -206,7 +208,7 @@ def find_order(ctx):
     else:
         checks.append(check("order_wrong", "Order number", "note", "No order number is printed" + (f", only \"{f['order_reference']}\"." if f["order_reference"] else "."), "lines"))
 
-    open_orders = [o for o in ORDERS if v and o["vendor_id"] == v["id"] and o["status"] == "open"]
+    open_orders = [o for o in ctx["book"].orders if v and o["vendor_id"] == v["id"] and o["status"] == "open"]
     if not open_orders:
         who = v["name"] if v else "this vendor"
         checks.append(check("order_missing", "Likely order", "review", f"We have no open order for {who}.", None))
@@ -217,11 +219,11 @@ def find_order(ctx):
     sure = best["score"] >= rules.PO_MATCH_MIN and best["score"] - second >= rules.PO_MATCH_LEAD
     chosen = ctx["resolved"].get("order_confirm")
     if chosen:
-        ctx["order"] = order_by_id(best["order"])
+        ctx["order"] = ctx["book"].order(best["order"])
         checks.append(check("order_confirm", "Likely order", "pass", f"A person confirmed it belongs to {best['order']}.", "lines"))
         return stage("order", title, f"A person confirmed {best['order']}.", checks, candidates=ranked)
     if sure:
-        ctx["order"] = order_by_id(best["order"])
+        ctx["order"] = ctx["book"].order(best["order"])
         checks.append(check("order_confirm", "Likely order", "review", f"The items, quantity and amount point to {best['order']}, {best['title'].lower()} ({round(best['score'] * 100)}% match). Without an order number, a person always confirms.", "lines",
                             "No order number", f"{best['order']} ({round(best['score'] * 100)}% match)", ("On the invoice", "Best match")))
         return stage("order", title, f"No order number, but it looks like {best['order']}.", checks, candidates=ranked)

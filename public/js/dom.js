@@ -33,6 +33,10 @@ const SHAPES = {
   tick: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.5"/>',
   cross: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
   down: '<path d="m6 9.5 6 6 6-6"/>',
+  mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="m4 7 8 6 8-6"/>',
+  sheet: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9.5h16M4 14.8h16M10 9.5V20"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   upload: '<path d="M12 16V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 15v4.5h15V15"/>',
 };
 export function icon(name, cls = "") {
@@ -67,6 +71,20 @@ export function when(iso) {
   const d = new Date(iso), today = new Date();
   return d.toDateString() === today.toDateString() ? `Today, ${clock(iso)}` : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${clock(iso)}`;
 }
+export function ago(iso) {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} minute${m === 1 ? "" : "s"} ago`;
+  if (m < 60 * 24) { const n = Math.round(m / 60); return `${n} hour${n === 1 ? "" : "s"} ago`; }
+  const d = Math.round(m / 1440);
+  return d < 7 ? `${d} day${d === 1 ? "" : "s"} ago` : niceDate(iso);
+}
+export const shortDay = (iso) => niceDate(iso).replace(/ \d{4}$/, "");
+export const many = (n, word, words = word + "s") => `${count(n)} ${n === 1 ? word : words}`;
+export const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+export const post = (url, body) => getJSON(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+
 export const seconds = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : ms >= 1 ? `${Math.round(ms)} ms` : "under 1 ms");
 
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

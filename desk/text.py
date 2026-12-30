@@ -1,4 +1,5 @@
 """Small helpers for money, dates, names and comparing pieces of text."""
+import math
 import re
 from datetime import date, datetime
 from difflib import SequenceMatcher
@@ -35,7 +36,7 @@ def to_float(value):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        return float(value) if math.isfinite(value) else None
     cleaned = re.sub(r"[^0-9.\-]", "", str(value))
     try:
         return float(cleaned)

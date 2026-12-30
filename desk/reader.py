@@ -131,16 +131,14 @@ def fingerprint(data):
 
 
 # ---- Talking to Gemini ---------------------------------------------------------------------------
-def _bodies(data, mime):
+def _bodies(parts, prompt, schema):
     """The same request in three shapes, because Google's API accepts different ones per model."""
-    parts = [{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}, {"text": PROMPT}]
-    contents = [{"role": "user", "parts": parts}]
+    contents = [{"role": "user", "parts": parts + [{"text": prompt}]}]
     yield {"contents": contents, "generationConfig": {
-        "responseMimeType": "application/json", "responseJsonSchema": SCHEMA, "thinkingConfig": {"thinkingLevel": "low"}}}
-    yield {"contents": contents, "generationConfig": {"responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": SCHEMA}}}}
-    shape = json.dumps({k: v.get("type") for k, v in SCHEMA["properties"].items()})
-    plain = [parts[0], {"text": PROMPT + "\n\nReply with one JSON object only, with exactly these keys: " + shape}]
-    yield {"contents": [{"role": "user", "parts": plain}]}
+        "responseMimeType": "application/json", "responseJsonSchema": schema, "thinkingConfig": {"thinkingLevel": "low"}}}
+    yield {"contents": contents, "generationConfig": {"responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}}}
+    shape = json.dumps({k: v.get("type") for k, v in schema["properties"].items()})
+    yield {"contents": [{"role": "user", "parts": parts + [{"text": prompt + "\n\nReply with one JSON object only, with exactly these keys: " + shape}]}]}
 
 
 def _answer_text(payload):
@@ -173,9 +171,9 @@ class _Skipped(Exception):
     """This model can't help. The message says why."""
 
 
-def _ask_one(model, data, mime, key):
+def _ask_one(model, parts, prompt, schema, key):
     label = model_label(model)
-    for body in _bodies(data, mime):
+    for body in _bodies(parts, prompt, schema):
         try:
             r = requests.post(f"{BASE_URL}/models/{model}:generateContent", json=body, headers={"x-goog-api-key": key}, timeout=(5, 32))
         except requests.RequestException:
@@ -193,9 +191,9 @@ def _ask_one(model, data, mime, key):
     raise _Skipped(f"{label} refused the request")
 
 
-def ask_gemini(data, mime, models=None, limit=TIME_LIMIT):
+def ask_gemini(parts, prompt, schema, models=None, limit=TIME_LIMIT):
     """Ask the first model. If it fails, or is slow, ask the next one too. The first good answer wins.
-    Returns (fields, model used, notes about models that were skipped)."""
+    Returns (answer, model used, notes about models that were skipped)."""
     key = api_key()
     if not key:
         raise ReaderUnavailable("The AI reader has no key yet. Add GEMINI_API_KEY in Vercel's settings.")
@@ -206,7 +204,7 @@ def ask_gemini(data, mime, models=None, limit=TIME_LIMIT):
         while time.time() - begun < limit:
             if waiting and (not running or time.time() - asked > PATIENCE):
                 asked, model = time.time(), waiting.pop(0)
-                running[pool.submit(_ask_one, model, data, mime, key)] = model
+                running[pool.submit(_ask_one, model, parts, prompt, schema, key)] = model
             if not running:
                 raise ReaderUnavailable("The AI reader is busy or over its free limit. " + "; ".join(skipped[:4]) + ".")
             for job in wait(running, timeout=0.2, return_when=FIRST_COMPLETED).done:
@@ -249,6 +247,9 @@ def tidy(raw):
         value = re.sub(r"\s+", " ", str(value)).strip() if value is not None else ""
         return None if value.lower() in ("", "null", "none", "n/a", "na", "nil", "-", "not given", "not mentioned") else value[:600]
 
+    def rows(value):
+        return value if isinstance(value, list) else []
+
     fields = {k: text(raw.get(k)) for k in ("vendor_name", "vendor_gstin", "bill_to_name", "invoice_number", "po_number",
                                             "order_reference", "service_period", "bank_name", "bank_ifsc", "notes")}
     fields["document_type"] = text(raw.get("document_type")) or "invoice"
@@ -258,6 +259,8 @@ def tidy(raw):
         fields[k] = d.isoformat() if d else None
     for k in ("subtotal", "tax_amount", "tax_rate", "total"):
         fields[k] = to_float(raw.get(k))
+    if fields["tax_rate"] is not None and not 0 <= fields["tax_rate"] <= 100:  # Not a real tax rate, so don't use it.
+        fields["tax_rate"] = None
     fields["tax_included"] = bool(raw.get("tax_included"))
     fields["bank_account"] = digits(raw.get("bank_account")) or None
     if fields["vendor_gstin"]:
@@ -265,15 +268,15 @@ def tidy(raw):
     if fields["bank_ifsc"]:
         fields["bank_ifsc"] = re.sub(r"[^A-Z0-9]", "", fields["bank_ifsc"].upper().replace("IFSC", "")) or None
     fields["lines"] = []
-    for line in (raw.get("lines") or [])[:60]:
+    for line in rows(raw.get("lines"))[:60]:
         if isinstance(line, dict) and (text(line.get("description")) or to_float(line.get("amount")) is not None):
             fields["lines"].append({"description": text(line.get("description")) or "Item", "unit": text(line.get("unit")),
                                     "quantity": to_float(line.get("quantity")), "unit_price": to_float(line.get("unit_price")),
                                     "amount": to_float(line.get("amount"))})
     fields["legibility"] = text(raw.get("legibility")) or "clear"
-    fields["unsure_fields"] = [str(x) for x in raw.get("unsure_fields") or [] if x][:12]
+    fields["unsure_fields"] = [str(x) for x in rows(raw.get("unsure_fields")) if x][:12]
     regions = []
-    for item in raw.get("regions") or []:
+    for item in rows(raw.get("regions")):
         try:
             top, left, bottom, right = [max(0, min(1000, int(v))) for v in item["box"]]
             if bottom > top and right > left:
@@ -289,7 +292,8 @@ def read_invoice(data, info, sample_id, history, models=None):
     mark = fingerprint(data)
     started = time.time()
     try:
-        raw, model, skipped = ask_gemini(data, info["mime"], models, SAMPLE_TIME_LIMIT if sample_id else TIME_LIMIT)
+        parts = [{"inline_data": {"mime_type": info["mime"], "data": base64.b64encode(data).decode()}}]
+        raw, model, skipped = ask_gemini(parts, PROMPT, SCHEMA, models, SAMPLE_TIME_LIMIT if sample_id else TIME_LIMIT)
         fields = tidy(raw)
         history.remember_reading(mark, fields)
         return fields, {"how": "live", "reader": model_label(model), "seconds": round(time.time() - started, 1), "note": "; ".join(skipped) or None}

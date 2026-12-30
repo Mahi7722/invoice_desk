@@ -11,8 +11,9 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 from werkzeug.exceptions import HTTPException
 
-from desk import reader, records
-from desk.pipeline import answer, process
+from desk import importer, inbox, reader, records
+from desk.pipeline import answer, mark_paid, process, summary_of, undo_paid
+from desk.records import Book
 from desk.rules import PLAIN_RULES
 from desk.store import History
 
@@ -68,6 +69,13 @@ def sample_file(name):
     return send_from_directory(HERE / "samples", f"{name}.pdf", mimetype="application/pdf", max_age=3600)
 
 
+@app.get("/files/<name>.xlsx")
+def excel_file(name):
+    if name not in ("orchid-vale-records", "messy-orders-example"):
+        abort(404)
+    return send_from_directory(HERE / "samples" / "excel", f"{name}.xlsx", as_attachment=True, max_age=300)
+
+
 @app.get("/<path:name>")
 def public_file(name):
     """On Vercel these files come straight from its network. This is for running on a laptop."""
@@ -77,61 +85,177 @@ def public_file(name):
 # ---- What the screens need ---------------------------------------------------------------------------
 @app.get("/api/state")
 def state():
-    return jsonify(company=records.COMPANY, samples=SAMPLES, rules=PLAIN_RULES,
-                   ai_ready=bool(reader.api_key()), ai_model=reader.model_label(reader.MODELS[0]), history_lasting=history.lasting)
+    return jsonify(company=records.COMPANY, samples=SAMPLES, rules=PLAIN_RULES, ai_ready=bool(reader.api_key()), ai_model=reader.model_label(reader.MODELS[0]),
+                   history_lasting=history.lasting, inbox=inbox.connected(), inbox_address=inbox.address() if inbox.connected() else None)
 
 
 @app.get("/api/health")
 def health():
-    """Is everything connected? Add ?ai=1 to also send the AI a one-word test."""
-    out = {"ai_key_found": bool(reader.api_key()), "models": reader.MODELS, "history": "database" if history.lasting else "temporary memory", "history_working": history.working()}
+    """Is everything connected? Add ?ai=1 to send the AI a one-word test, and ?inbox=1 to look in the mailbox."""
+    out = {"ai_key_found": bool(reader.api_key()), "models": reader.MODELS, "history": "database" if history.lasting else "temporary memory", "history_working": history.working(),
+           "inbox": "connected" if inbox.connected() else "not connected", "records": Book.current(history).source.get("name")}
     if request.args.get("ai"):
         wanted = request.args["ai"]
         out["ai_test"] = reader.test_connection(wanted if wanted in reader.MODELS else None)
+    if request.args.get("inbox"):
+        problem = inbox.sync(history, force=True)
+        out["inbox_test"] = {"ok": inbox.connected() and not problem, "message": problem or ("The mailbox opened." if inbox.connected() else "Add INBOX_EMAIL and INBOX_PASSWORD in Vercel, then deploy again."),
+                             "waiting": len(inbox.listing(history)["waiting"])}
     return jsonify(out)
+
+
+# ---- Today: what the front page shows ------------------------------------------------------------------
+def inbox_view(problem=None):
+    return {"connected": inbox.connected(), "address": inbox.address() if inbox.connected() else None, "problem": problem, **inbox.listing(history)}
+
+
+def records_brief(book):
+    source = {k: v for k, v in book.source.items() if k != "columns"}
+    return {"source": source, "updated_at": book.updated_at, "orders": len(book.orders), "vendors": len(book.vendors)}
+
+
+@app.get("/api/today")
+def today():
+    runs, book = history.summaries(), Book.current(history)
+    waiting = [r for r in runs if r["status"] == "review"]
+    owed = sorted((r for r in runs if r["status"] == "approved" and not r.get("paid_on")), key=lambda r: r.get("pay_by") or "9999")
+    paid = [r for r in runs if r.get("paid_on")]
+    total = lambda rows, key: round(sum(r.get(key) or 0 for r in rows), 2)
+    return jsonify(inbox=inbox_view((history.get_value("inbox") or {}).get("problem") if inbox.connected() else None), records=records_brief(book), checked=len(runs),
+                   waiting={"count": len(waiting), "total": total(waiting, "total"), "rows": waiting[:3]},
+                   owed={"count": len(owed), "total": total(owed, "paid"), "rows": owed[:3]}, paid={"count": len(paid), "total": total(paid, "paid")})
+
+
+@app.get("/api/inbox")
+def look_in_inbox():
+    return jsonify(inbox_view(inbox.sync(history, force=bool(request.args.get("now")))))
+
+
+def find_mail(item_id):
+    item = history.item("mail", item_id) if re.fullmatch(r"\d{1,12}-\d", item_id) else None
+    return item or abort(404, "This email isn't in the list any more.")
+
+
+@app.get("/api/inbox/<item_id>/file")
+def mail_file(item_id):
+    item = find_mail(item_id)
+    try:
+        return Response(inbox.load_file(item, history), mimetype=item["mime"], headers={"Content-Security-Policy": "sandbox"})
+    except inbox.InboxProblem as problem:
+        return jsonify(error=str(problem)), 409
+
+
+@app.post("/api/inbox/<item_id>/remove")
+def remove_mail(item_id):
+    inbox.update(find_mail(item_id), history, status="removed")
+    return jsonify(inbox_view())
+
+
+# ---- Records ---------------------------------------------------------------------------------------------
+def records_view():
+    book = Book.current(history)
+    ledger, names = book.paid + history.ledger(), {v["id"]: v["name"] for v in book.vendors}
+    orders = []
+    for o in book.orders:
+        billed = records.billed_on(o["id"], ledger)
+        orders.append({**o, "vendor": names.get(o["vendor_id"], "Unknown vendor"), "value": records.order_value(o), "billed": sum(b["net"] for b in billed),
+                       "invoices": [{k: b.get(k) for k in ("invoice_number", "net", "invoice_date", "status")} for b in billed]})
+    paid = [{**p, "vendor": names.get(p["vendor_id"], "Unknown vendor")} for p in ledger]
+    vendors = [{**v, "bank": {**v.get("bank", {}), "account": "•••• " + v["bank"]["account"][-4:] if (v.get("bank") or {}).get("account") else None}} for v in book.vendors]
+    return {**records_brief(book), "vendors": vendors, "orders": orders, "paid": sorted(paid, key=lambda p: p["settled_on"], reverse=True), "rules": PLAIN_RULES}
 
 
 @app.get("/api/records")
 def company_records():
-    ledger = records.PAID + history.ledger()
-    orders = []
-    for o in records.ORDERS:
-        billed = records.billed_on(o["id"], ledger)
-        orders.append({**o, "vendor": records.vendor_by_id(o["vendor_id"])["name"], "value": records.order_value(o), "billed": sum(b["net"] for b in billed),
-                       "invoices": [{k: b.get(k) for k in ("invoice_number", "net", "invoice_date", "status")} for b in billed]})
-    paid = [{**p, "vendor": records.vendor_by_id(p["vendor_id"])["name"]} for p in ledger]
-    vendors = [{**v, "bank": {**v["bank"], "account": "•••• " + v["bank"]["account"][-4:]}} for v in records.VENDORS]
-    return jsonify(vendors=vendors, orders=orders, paid=sorted(paid, key=lambda p: p["settled_on"], reverse=True), rules=PLAIN_RULES)
+    return jsonify(records_view())
+
+
+@app.errorhandler(importer.ImportProblem)
+def import_problem(problem):
+    return jsonify(error=str(problem)), 400
+
+
+@app.post("/api/records/preview")
+def preview_records():
+    """Read a file or a Google Sheet and show what would change. Saves nothing yet."""
+    upload = request.files.get("file")
+    if upload:
+        name = re.sub(r"[^\w .()\-]", "", Path(upload.filename or "records.xlsx").name)[:80] or "records.xlsx"
+        return jsonify(importer.from_file(upload.read(), name, history))
+    return jsonify(importer.from_sheet((request.get_json(silent=True) or {}).get("sheet"), history))
+
+
+@app.post("/api/records/save")
+def save_records():
+    importer.confirm((request.get_json(silent=True) or {}).get("token"), history)
+    return jsonify(records_view())
+
+
+@app.post("/api/records/refresh")
+def refresh_records():
+    return jsonify(changes=importer.refresh(history), **records_view())
+
+
+@app.post("/api/records/order")
+def save_order():
+    order = importer.typed_order(request.get_json(silent=True) or {}, history)
+    return jsonify(saved=order["id"], **records_view())
+
+
+@app.post("/api/records/restore")
+def restore_records():
+    importer.restore(history)
+    return jsonify(records_view())
+
+
+@app.get("/api/try-excel")
+def try_excel():
+    """Runs the column matching on the untidy example without saving. For checking the live site."""
+    data = (HERE / "samples" / "excel" / "messy-orders-example.xlsx").read_bytes()
+    plan = importer.prepare(importer.read_file(data, "messy-orders-example.xlsx"), {"kind": "file", "name": "messy-orders-example.xlsx"}, Book.demo())
+    return jsonify(plan["report"])
 
 
 # ---- Runs --------------------------------------------------------------------------------------------
 def load_input():
-    """Either one of the built-in samples or an uploaded file."""
-    sample = request.form.get("sample")
+    """One of the built-in samples, an emailed invoice, or an uploaded file."""
+    mail_id, sample = request.form.get("mail"), request.form.get("sample")
+    if mail_id:
+        item = find_mail(mail_id)
+        try:
+            data = inbox.load_file(item, history)
+        except inbox.InboxProblem as problem:
+            raise reader.BadFile(str(problem))
+        return data, reader.inspect_file(data), item["file"], "email", None, item
     if sample:
         if sample not in SAMPLE_IDS:
             raise reader.BadFile("There is no sample with that name.")
         data = (HERE / "samples" / f"{sample}.pdf").read_bytes()
-        return data, reader.inspect_file(data), next(s["title"] for s in SAMPLES if s["id"] == sample), "sample", sample
+        return data, reader.inspect_file(data), next(s["title"] for s in SAMPLES if s["id"] == sample), "sample", sample, None
     upload = request.files.get("file")
     if not upload:
         raise reader.BadFile("Choose an invoice first.")
     data = upload.read()
     name = re.sub(r"[^\w .()\-]", "", Path(upload.filename or "invoice").name)[:80] or "invoice"
-    return data, reader.inspect_file(data), name, "upload", None
+    return data, reader.inspect_file(data), name, "upload", None, None
 
 
 @app.post("/api/runs")
 def start_run():
     try:
-        data, info, name, source, sample = load_input()
+        data, info, name, source, sample, item = load_input()
     except reader.BadFile as problem:
         return jsonify(error=str(problem)), 400
 
     @stream_with_context
     def follow():
         try:
-            for step in process(data, info, name, source, sample, history):
+            for step in process(data, info, name, source, sample, history, mail={"item": item["id"], "name": item["name"]} if item else None):
+                if step["event"] == "decision":
+                    if item:
+                        d = step["run"]["decision"]
+                        inbox.update(item, history, status="checked", run_id=step["run"]["id"], result={"status": d["status"], "label": d["label"]})
+                    step["run"] = with_reply(step["run"])
                 yield json.dumps(step, ensure_ascii=False, separators=(",", ":")) + "\n"
         except Exception:
             app.logger.exception("run stopped")
@@ -145,6 +269,15 @@ def list_runs():
     return jsonify(runs=history.summaries(), lasting=history.lasting)
 
 
+def with_reply(run):
+    """Adds who the drafted email can go to. The sender's real address is never sent to the screen."""
+    if run["decision"].get("email"):
+        to, why_not = inbox.reply_plan(run, history)
+        run = {**run, "reply": {"can": inbox.connected() and not why_not, "why": why_not or (None if inbox.connected() else "Connect the shared inbox to send emails from here."),
+                                "to": inbox.hide(to) if run.get("mail") and to else run["decision"]["email"].get("to")}}
+    return run
+
+
 def find_run(run_id):
     run = history.get_run(run_id) if re.fullmatch(r"[0-9a-f]{6,24}", run_id) else None
     return run or abort(404, "This run isn't in the history any more.")
@@ -152,7 +285,7 @@ def find_run(run_id):
 
 @app.get("/api/runs/<run_id>")
 def one_run(run_id):
-    return jsonify(find_run(run_id))
+    return jsonify(with_reply(find_run(run_id)))
 
 
 @app.get("/api/runs/<run_id>/file")
@@ -171,9 +304,38 @@ def answer_run(run_id):
     kept = sent.get("run") if not history.lasting else None
     run = kept if isinstance(kept, dict) and kept.get("id") == run_id else find_run(run_id)
     try:
-        return jsonify(answer(run, str(sent.get("action", "")), history))
+        return jsonify(with_reply(answer(run, str(sent.get("action", "")), history)))
     except ValueError as problem:
         return jsonify(error=str(problem)), 409
+
+
+@app.post("/api/runs/<run_id>/paid")
+def pay_run(run_id):
+    sent = request.get_json(silent=True) or {}
+    kept = sent.get("run") if not history.lasting else None
+    run = kept if isinstance(kept, dict) and kept.get("id") == run_id else find_run(run_id)
+    try:
+        return jsonify(with_reply(undo_paid(run, history) if sent.get("undo") else mark_paid(run, sent.get("paid_on"), sent.get("reference"), history)))
+    except ValueError as problem:
+        return jsonify(error=str(problem)), 409
+
+
+@app.post("/api/runs/<run_id>/send")
+def send_email(run_id):
+    run = find_run(run_id)
+    try:
+        inbox.send_reply(run, history)
+    except inbox.InboxProblem as problem:
+        return jsonify(error=str(problem)), 409
+    history.save_run(run, summary_of(run))
+    return jsonify(with_reply(run))
+
+
+@app.post("/api/runs/clear")
+def clear_runs():
+    """Start fresh: forget every past run. The records and the inbox stay as they are."""
+    history.clear_runs()
+    return jsonify(ok=True)
 
 
 @app.get("/api/try/<sample>")

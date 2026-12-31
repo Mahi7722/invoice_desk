@@ -20,6 +20,8 @@ PLAIN_RULES = [
      "why": "A changed account needs a phone call to the number we already have, never the one on the invoice."},
     {"name": "Repeat invoices", "value": "Rejected",
      "why": "Same vendor and amount, with a matching or similar number or the same service month."},
+    {"name": "Credit notes", "value": "Never paid",
+     "why": "They lower what we owe, so no answer can turn one into a payment."},
     {"name": "No order number", "value": "A person confirms",
      "why": "The app suggests the likely order and shows how sure it is. It never decides that alone."},
     {"name": "Automatic approval limit", "value": "₹5,00,000",

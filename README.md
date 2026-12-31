@@ -1,22 +1,27 @@
 # Invoice Desk
 
-Reads a vendor invoice, checks it against the company's records, and explains the decision.
+Invoices arrive by email or upload. The app reads each one, checks it against the company's records, explains its decision, and tracks it until it's paid.
 
 Built for the Zamp AI Solutions Analyst case study, problem statement 1: invoice processing, from PDF to decision.
+
+**Live:** https://invoicedesk-eight.vercel.app
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[PDF or photo] --> B[1. Read<br/>AI]
+  M[Email] --> A
+  U[Upload] --> A[PDF or photo]
+  A --> B[1. Read<br/>AI]
   B --> C[2. Check the invoice]
   C --> D[3. Check the vendor]
   D --> E[4. Find the order]
   E --> F[5. Compare]
   F --> G{6. Decide}
-  G -->|every check passes| H[Approved]
+  R[(Company records<br/>Google Sheet, Excel or typed)] --> D & E & F
+  G -->|every check passes| H[Approved] --> P[Marked as paid<br/>date and reference]
   G -->|a person must judge| I[Needs review<br/>one clear question]
-  G -->|clear problem| J[Rejected<br/>email drafted]
+  G -->|clear problem| J[Rejected<br/>email ready to send]
   I -->|answer| C
 ```
 
@@ -33,7 +38,25 @@ flowchart LR
 | New bank account | Everything matches except where the money should go | Needs review: call the number on file |
 | Scan, no order number | A crooked photo, no order number, tax inside the price | Needs review: is this order PO-7005? |
 
-You can also upload any PDF, JPG, PNG or WEBP. Upload the same invoice twice and the second one is caught.
+Also handled: unknown and blocked vendors, credit notes, quotations, wrong sums, missing details, another vendor's order, very old invoices, and text in the invoice that tries to instruct the AI.
+
+## The records it checks against
+
+Purchase orders, vendors and paid invoices start as a made-up company, Orchid Vale Foods. There are three ways to change them on the Records page:
+
+- **Connect a Google Sheet.** The sheet becomes the main copy. The records match it again whenever the site is opened or someone clicks Refresh.
+- **Upload Excel or CSV**, with any headings. The AI only works out which column is which. Plain code copies the values, so the AI can't change an amount. You see what would change, and which rows are left out and why, before anything is saved.
+- **Type an order**, or change one.
+
+Try it: change PO-7002 from 12 trips to 13, and "One trip too many" gets approved.
+
+## The shared inbox
+
+Invoices emailed to the shared address show up on the front page. The app only reads the mailbox. It never moves, deletes or marks anything.
+
+- Senders' addresses are hidden on screen, because the demo is public.
+- Replies are sent only when a person clicks Send.
+- If the bank account on an invoice changed, the app won't reply to the sender, because the sender may be the fraudster. It would only write to the address already on file.
 
 ## Assumptions
 
@@ -44,7 +67,9 @@ The rules are in [`desk/rules.py`](desk/rules.py) and on the Records page. They 
 - A changed bank account always needs a phone call to the number already on file.
 - Without an order number the app suggests a match, and a person always confirms it.
 - Invoices above ₹5,00,000 always need a person.
-- Samples are judged against the same starting records every time, so a demo gives the same answer twice. Approved uploads are added to the records.
+- A credit note can never become a payment.
+- Samples ignore earlier runs, so a demo gives the same answer twice. Emailed and uploaded invoices do see earlier ones, so repeats are caught.
+- "Mark as paid" records a payment. The app never moves money.
 
 ## If the AI is busy
 
@@ -55,14 +80,17 @@ Free AI limits are small, so there are fallbacks: other Gemini models, then an e
 | File | Job |
 |---|---|
 | `app.py` | Web server |
-| `desk/pipeline.py` | Runs the six steps in order |
+| `desk/pipeline.py` | Runs the six steps in order, records answers and payments |
 | `desk/reader.py` | Step 1, talks to Gemini |
 | `desk/stages.py` | Steps 2 to 5, the checks |
 | `desk/decide.py` | Step 6, the decision, question and email |
+| `desk/records.py`, `desk/importer.py` | The company's records, and bringing in new ones |
+| `desk/inbox.py` | Reads the shared mailbox and sends replies |
 | `desk/store.py` | Run history |
 | `data/` | Made-up vendors, orders and paid invoices |
+| `samples/` | The sample invoices and Excel files |
 | `public/`, `templates/` | The screens |
-| `tests/test_rules.py` | Checks the decisions without the AI |
+| `tests/` | Checks the decisions, imports and inbox without the AI |
 
 ## Run it on a laptop
 
@@ -74,11 +102,12 @@ python app.py
 
 Then open http://localhost:5000. Without a key, the samples still work from saved readings.
 
+Optional settings: `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Upstash Redis) keep the history. `INBOX_EMAIL` and `INBOX_PASSWORD` (a Gmail app password) connect the shared inbox.
+
 ## What I'd build next
 
-- Read invoices straight from the shared inbox, instead of an upload.
-- Take orders and payments from the company's real system.
 - Check delivery notes too, so we only pay for goods that arrived.
+- Take orders and payments straight from the company's finance system.
 - Sign-in, so the log shows which person made each decision.
 
 All companies, people, tax numbers and bank accounts here are made up.

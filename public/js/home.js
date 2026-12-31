@@ -75,7 +75,7 @@ export class Today {
     swap(this.root,
       h("section", { class: "blotter" }, h("div", { class: "wrap" }, this.stack, h("div", { class: "words" }, this.title, this.line, this.warning, this.buttons, this.post), this.chooser)),
       h("div", { class: "wrap today" }, this.list, this.figures,
-        h("section", {}, h("h2", {}, "Try a tricky one"), h("p", { class: "soft", style: { marginTop: "4px" } }, "Six ready-made invoices. Two are normal and four are the kind that catch people out."),
+        this.samples = h("section", { class: "samples" }, h("h2", {}, "Try a tricky one"), h("p", { class: "soft", style: { marginTop: "4px" } }, "Six ready-made invoices. Two are normal and four are the kind that catch people out."),
           h("div", { class: "sheets" }, this.state.samples.map((s) => h("button", { class: "pick", type: "button", onclick: () => this.begin({ sample: s.id }) },
             h("span", { class: "paper" }, h("img", { src: `/thumbs/${s.id}.webp`, alt: "", width: 560, height: 792, loading: "lazy" })), h("strong", {}, s.title), h("span", { class: "about" }, s.about), h("span", { class: "kind" }, s.kind))))),
         h("section", { class: "how" }, h("h2", {}, "The AI reads. Fixed rules decide."),
@@ -119,6 +119,7 @@ export class Today {
     document.title = fresh.length ? `(${fresh.length}) Invoice Desk` : "Invoice Desk";
     const upload = h("button", { class: `btn ${all ? "ghost" : "light"}`, type: "button", onclick: () => this.chooser.click() }, icon("upload"), "Upload an invoice");
     swap(this.buttons, all ? h("button", { class: "btn light", type: "button", disabled: this.busy, onclick: () => this.#checkAll() }, this.busy ? "Checking…" : all === 1 ? "Check it now" : `Check all ${all}`) : null, upload,
+      all ? null : h("button", { class: "btn ghost", type: "button", onclick: () => { this.samples.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }); this.samples.querySelector(".pick").focus({ preventScroll: true }); } }, "Try a sample"),
       waiting.count && !all ? h("a", { class: "btn ghost", href: "#/dashboard/review" }, "See what's waiting") : null, h("a", { class: "btn ghost", href: "#/records/orders/update" }, icon("sheet"), "Update records"));
     this.#address(inbox);
     this.#docket(inbox);

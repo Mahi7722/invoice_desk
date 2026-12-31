@@ -108,6 +108,7 @@ button { cursor: pointer; }
 .warning { margin-top: 18px; display: inline-flex; align-items: center; gap: 10px; background: #fff; color: var(--ink); border-left: 4px solid var(--stop); padding: 10px 14px; }
 .today { padding-bottom: 60px; }
 .today > section { margin-top: 52px; }
+.samples { scroll-margin-top: calc(var(--bar) + 24px); }
 .today > .docket { margin-top: -58px; position: relative; background: var(--paper); border-top: 3px solid var(--ink); box-shadow: 0 10px 26px rgba(23, 35, 59, .1); }
 .today > .docket[hidden] + .figs { margin-top: -58px; }
 .docket .quietly { padding: 24px 22px; color: var(--ink-soft); }
@@ -356,6 +357,7 @@ input[readonly] { background: #eef2f1; }
 .trouble { background: var(--hold-wash); padding: 10px 14px; border-radius: 6px; }
 .order-form { display: grid; gap: 14px; }
 .order-form > .linklike { justify-self: start; }
+.ledger td strong { white-space: nowrap; }
 .fresh td { background: #fff8e2; }
 .justnow { display: block; font-size: 14px; color: var(--hold); }
 .order-lines { display: grid; gap: 10px; }
@@ -396,7 +398,10 @@ input[readonly] { background: #eef2f1; }
   .blotter { padding: 26px 0 88px; }
   .blotter .wrap { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .blotter h1 { font-size: 34px; }
-  .stack { height: 190px; overflow: hidden; margin: 0 -18px; padding: 0 18px; } .sheet { width: 150px; }
+  .stack { height: 190px; overflow: hidden; margin: 0 -18px; padding: 0 18px; } .sheet { width: 150px; } .sheet .rubber { top: 48%; }
+  .filters input:not([type=file]) { width: 100%; margin-left: 0; }
+  .scroll .ledger { min-width: 780px; }
+  .tabs { gap: 20px; overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; } .tabs a { white-space: nowrap; flex: none; }
   .mail li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 16px; } .mail .tag { grid-column: 1 / -1; } .mail .tag:empty { display: none; } .mail .dots { grid-column: 1 / -1; } .mail .end { grid-column: 1 / -1; justify-content: flex-start; }
   .order-line { grid-template-columns: repeat(3, minmax(0, 1fr)); } .order-line .grow { grid-column: 1 / -1; }
   .figs, .figs.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }

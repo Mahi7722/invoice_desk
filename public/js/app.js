@@ -101,7 +101,7 @@ try {
   healthLight();
   await route();
   // A connected sheet is the main copy, so match it each time the site is opened.
-  getJSON("/api/health").then(async () => { const { records } = await getJSON("/api/today"); if (records.source.kind === "sheet") { const r = await post("/api/records/refresh"); if (r.changes.length && current?.open && !current.busy && !(current instanceof RunView)) route(); } }).catch(() => {});
+  getJSON("/api/today").then(async ({ records }) => { if (records.source.kind === "sheet") { const r = await post("/api/records/refresh"); if (r.changes.length && current?.open && !current.busy && !(current instanceof RunView)) route(); } }).catch(() => {});
 } catch (problem) {
   swap(view, h("div", { class: "wrap board" }, h("h1", {}, "Invoice Desk didn't start"), h("p", { style: { marginTop: "10px" } }, problem.message)));
 }

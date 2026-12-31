@@ -20,7 +20,7 @@ export async function dashboard(root, start = "all") {
   const from = (s) => runs.filter((r) => r.source === s).length;
   const figure = (label, value, small) => h("div", {}, h("dt", {}, label), h("dd", {}, value, small ? h("small", {}, small) : null));
   const figs = h("dl", { class: "figs six" },
-    figure("Invoices checked", count(runs.length), [[from("email"), "emailed"], [from("upload"), "uploaded"], [from("sample"), "samples"]].filter(([n]) => n).map(([n, w]) => `${count(n)} ${w}`).join(", ")),
+    figure("Invoices checked", count(runs.length), [[from("email"), "emailed"], [from("upload"), "uploaded"], [from("sample"), from("sample") === 1 ? "sample" : "samples"]].filter(([n]) => n).map(([n, w]) => `${count(n)} ${w}`).join(", ")),
     figure("Approved automatically", `${share(alone.length, runs.length)}%`, `${count(alone.length)} of ${count(runs.length)}`),
     figure("Approved, not paid", shortInr(sum(owed, "paid")), owed.length ? `${count(owed.length)} to pay${owed[0].pay_by ? `, next due ${shortDay(owed[0].pay_by)}` : ""}` : "nothing to pay"),
     figure("Paid", shortInr(sum(settled, "paid")), `${count(settled.length)} paid`),

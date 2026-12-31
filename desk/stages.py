@@ -548,7 +548,9 @@ def check_delivery(ctx):
         checks.append(check("short_delivery", "Billed for what arrived", "review", text, "lines", plural(r["billed"], r["unit"]), plural(r["pay"], r["unit"]), ("Billed", "Arrived in good condition")))
         summary = f"Only {number(r['pay'])} of the {plural(r['billed'], r['unit'])} it bills arrived in good condition."
     else:
-        checks.append(check("short_delivery", "Billed for what arrived", "pass", "It bills no more than what arrived in good condition.", "lines"))
+        fine = [plural(r["good"], r["unit"]) for r in billed]
+        fine = join_words(fine if len(fine) <= 3 else fine[:2] + [f"{len(fine) - 2} more items"])
+        checks.append(check("short_delivery", "Billed for what arrived", "pass", f"The warehouse counted {fine} in good condition. That covers everything billed.", "lines"))
         summary = "The warehouse counted it, and everything billed arrived in good condition."
     ctx["delivery"] = rows
     return stage("delivery", title, summary, checks, delivery={"rows": rows, "receipts": [{k: r[k] for k in ("id", "date", "by", "note")} for r in mine], "order": order["id"]})

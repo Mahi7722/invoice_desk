@@ -29,7 +29,7 @@ HELP = {
     "upload": ("Check an invoice", "On Today, click \"Upload an invoice\" and pick a PDF or a photo. You can also drop the file anywhere on that page.", "#/", "Go to Today", "upload invoice pdf photo drop check"),
 }
 COUNT_HERE = ("Count a delivery", "Find the order in the list and click \"Count it\". Type how many arrived and how many of those were damaged, then save.", None, None)
-IDEAS = {"finance": ["What do we still have to pay?", "How much is left on PO-7002?", "Which invoices need my answer?", "What is an IRN?"],
+IDEAS = {"finance": ["What do we still have to pay?", "How much is left on PO-7002?", "Which invoices need my answer?"],
          "warehouse": ["What is still to come?", "Did all the glass jars arrive?", "How do I count a delivery?"]}
 
 SCHEMA = {"type": "object", "properties": {
@@ -131,7 +131,7 @@ def about_vendor(vendor, runs, book):
 def about_list(status, runs, vendor=None):
     hits = [r for r in runs if STATE[status](r) and (not vendor or r["vendor"] == vendor["name"])]
     whose = f" from {vendor['name']}" if vendor else ""
-    page = {"needs_answer": "review", "waiting_for_warehouse": "counting", "approved": "approved", "to_pay": "owed", "paid": "paid", "rejected": "rejected"}.get(status, "")
+    page = {"needs_answer": "review", "waiting_for_warehouse": "counting", "to_pay": "owed", "paid": "paid", "rejected": "rejected"}.get(status, "")
     go = {"label": "Open the dashboard", "link": f"#/dashboard/{page}" if page else "#/dashboard"}
     if not hits:
         return _answer(f"There's nothing{whose} {'to pay right now' if status == 'to_pay' else 'like that right now'}.", go=go)

@@ -2,7 +2,7 @@
 import { h, add, swap, icon, post } from "/js/dom.js";
 
 const HELLO = {
-  finance: ["What do we still have to pay?", "How much is left on PO-7002?", "Which invoices need my answer?", "What is an IRN?"],
+  finance: ["What do we still have to pay?", "How much is left on PO-7002?", "Which invoices need my answer?"],
   warehouse: ["What is still to come?", "Did all the glass jars arrive?", "How do I count a delivery?"],
 };
 
@@ -25,7 +25,7 @@ export class Helper {
     this.asked = [];
     this.tab.hidden = false;
     this.panel.hidden = true;
-    swap(this.log, this.#say({ text: role === "finance" ? "Type an invoice or order number and I'll open it. Or ask a question." : "Ask me what's still to come, or what was counted.", cards: [], ideas: HELLO[role] }));
+    swap(this.log, this.#say({ text: role === "finance" ? "Type an invoice or order number, or ask a question." : "Ask me what's still to come, or what was counted.", cards: [], ideas: HELLO[role] }));
   }
   leave() { this.tab.hidden = true; this.panel.hidden = true; }
   open(on) {

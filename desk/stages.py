@@ -150,7 +150,7 @@ def check_invoice(ctx):
     if f["notes"] and AI_WORDS.search(f["notes"]):
         checks.append(check("ai_text", "Hidden instructions", "review", "The document contains text aimed at an AI system. It had no effect, because the AI only reads and fixed rules decide.", "notes"))
     else:
-        checks.append(check("ai_text", "Hidden instructions", "pass", "No text that tries to steer an AI."))
+        checks.append(check("ai_text", "No hidden instructions", "pass", "No text that tries to steer an AI."))
 
     bad = [c for c in checks if c["result"] == "review"]
     summary = bad[0]["text"] if bad else ("All details are there. Tax was inside the price, so we took it out." if f["tax_included"] else "All details are there and the sums add up.")
@@ -255,7 +255,7 @@ def check_vendor(ctx):
     if bad and bad[0]["id"] == "bank_account":
         summary = f"{v['name']} is approved, but the bank account isn't the one on file." if ours else f"{v['name']} is approved, but we have no bank account on file."
     else:
-        summary = bad[0]["text"] if bad else f"{v['name']} is approved, and the GST number and bank account match."
+        summary = bad[0]["text"] if bad else "The vendor is approved. The GST number and bank account match."
     return stage("vendor", "Check the vendor", summary, checks)
 
 
@@ -391,8 +391,8 @@ def compare_with_paid(ctx):
     if normal_repeat:
         e = normal_repeat
         text = f"The amount is the same as {e['invoice_number']}, but that one was for {e['service_period']} and this is for {f['service_period']}. That's a normal monthly bill."
-        return check("duplicate", "Repeat invoice", "pass", text, "invoice_number"), None
-    return check("duplicate", "Repeat invoice", "pass", f"We haven't seen this invoice from {v['name']} before.", "invoice_number"), None
+        return check("duplicate", "Not a repeat", "pass", text, "invoice_number"), None
+    return check("duplicate", "Not a repeat", "pass", "We haven't seen this invoice before.", "invoice_number"), None
 
 
 def compare_prices(ctx):

@@ -19,7 +19,7 @@ export class Warehouse {
     swap(this.root,
       h("section", { class: "bay" }, h("div", { class: "wrap" }, this.art, h("div", { class: "words" },
         h("h1", {}, expected.length ? `${many(expected.length, "delivery", "deliveries")} to count` : "Everything is counted"),
-        h("p", { class: "lead" }, said || (waiting.length ? `Finance is waiting for ${waiting.map((o) => o.id).join(" and ")}. Count what's in front of you, then type it in.` : expected.length ? "Count what's in front of you, then type it in. Finance can't pay for goods until you do." : "Nothing is on its way right now."))))),
+        h("p", { class: "lead" }, said || (waiting.length ? `Finance is waiting for ${waiting.map((o) => o.id).join(" and ")}.` : expected.length ? "Finance can't pay for goods until you count them." : ""))))),
       h("div", { class: "wrap today" },
         expected.length ? h("section", { class: "docket" }, h("ul", { class: "arrivals" }, expected.map((o) => this.#arrival(o)))) : null,
         h("section", {}, h("h2", {}, "Already counted"), h("div", { class: "scroll" }, receipts(done)))));

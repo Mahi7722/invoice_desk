@@ -45,6 +45,21 @@ def counted(order, all_receipts):
     return items, mine
 
 
+def received(order, all_receipts):
+    """How much of an order is here in good condition, for the Received column. The warehouse's counts fill it in, so nobody types it.
+    Items are weighed by their value, so 60 cheap labels don't count as much as 60 machines. Services have nothing to receive."""
+    if is_service(order):
+        return None
+    items, mine = counted(order, all_receipts)
+    lines = [{"item": line["item"], "unit": line["unit"], "ordered": line["quantity"], **items[line["item"]]} for line in order["lines"]]
+    weight = [(line["quantity"] or 0) * (line.get("unit_price") or 0) for line in order["lines"]]
+    if not sum(weight):
+        weight = [1] * len(lines)
+    share = sum(w * min(1, x["good"] / x["ordered"]) for w, x in zip(weight, lines) if x["ordered"]) / sum(weight)
+    percent = 100 if share >= 1 else min(99, max(1, round(share * 100))) if share > 0 else 0  # 100% only when every piece is here.
+    return {"percent": percent, "counted": bool(mine), "lines": lines}
+
+
 def _whole(value, what, item):
     n = to_float(value)
     if n is None or n < 0:

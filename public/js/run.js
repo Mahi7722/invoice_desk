@@ -1,5 +1,5 @@
 // One invoice, either being checked live or opened again from the history.
-import { h, add, swap, icon, STATUS, stateOf, inr, count, clock, seconds, wait, getJSON, post, niceDate, localDay } from "/js/dom.js";
+import { h, add, swap, icon, STATUS, stateOf, inr, count, clock, wait, getJSON, post, niceDate, localDay } from "/js/dom.js";
 import { Viewer } from "/js/viewer.js";
 
 const STEPS = [["read", "Read the invoice"], ["invoice", "Check the invoice"], ["vendor", "Check the vendor"], ["order", "Find the purchase order"], ["compare", "Compare with the order"], ["delivery", "Check the delivery"], ["decide", "Decide"]];
@@ -158,12 +158,9 @@ export class RunView {
       d.status === "approved" ? this.#payment(run) : null,
       d.reasons?.length ? h("ul", { class: "why" }, d.reasons.map((r) => h("li", {}, icon(reasonIcon, tone), h("span", {}, r)))) : null,
       d.question ? this.#ask(run) : null,
-      d.email ? this.#letter(d, run) : null,
+      d.email && (d.status !== "approved" || d.label === "Approved in part") ? this.#letter(d, run) : null,
       d.question ? null : this.#ask(run));
-    swap(this.after,
-      h("h2", {}, "What happened"),
-      h("ol", { class: "log" }, run.audit.map((a) => h("li", {}, h("time", { datetime: a.at }, clock(a.at)), h("span", {}, a.who), h("span", {}, a.what)))),
-      h("div", { class: "again" }, h("a", { class: "btn primary", href: "#/" }, "Back to today"), h("a", { class: "btn", href: "#/dashboard" }, "See all runs")));
+    swap(this.after, h("div", { class: "again" }, h("a", { class: "btn primary", href: "#/" }, "Back to today")));
   }
 
   // Approved is not the same as paid, so the app asks.
@@ -234,13 +231,13 @@ export class RunView {
 
   // ---- Steps
   #step(key, title, n) {
-    const badge = h("span", { class: "badge" }, n), sum = h("span", { class: "sum" }), took = h("span", { class: "took" }), body = h("div", { class: "pad" }), ticks = h("ul", { class: "ticks" });
+    const badge = h("span", { class: "badge" }, n), sum = h("span", { class: "sum" }), body = h("div", { class: "pad" }), ticks = h("ul", { class: "ticks" });
     const id = `step-${key}`, li = h("li", { class: "stage waiting" });
-    const head = h("button", { type: "button", "aria-expanded": "false", "aria-controls": id, disabled: true }, badge, h("span", {}, h("span", { class: "name" }, title), sum), took, icon("down", "turn"));
+    const head = h("button", { type: "button", "aria-expanded": "false", "aria-controls": id, disabled: true }, badge, h("span", {}, h("span", { class: "name" }, title), sum), icon("down", "turn"));
     head.addEventListener("click", () => this.#open(key, !li.classList.contains("open")));
     head.querySelector(".turn").style.visibility = "hidden";
     add(li, [head, ticks, h("div", { class: "fold", id }, h("div", {}, body))]);
-    this.steps.set(key, { li, head, badge, sum, took, body, ticks, n });
+    this.steps.set(key, { li, head, badge, sum, body, ticks, n });
     return li;
   }
   #open(key, on) {
@@ -253,8 +250,9 @@ export class RunView {
     s.li.className = `stage ${st}${st === "skipped" ? " waiting" : ""}`;
     swap(s.badge, st === "working" || st === "skipped" ? s.n : icon({ pass: "pass", note: "pass", review: "review", fail: "fail" }[st]));
     s.badge.setAttribute("aria-label", { working: "In progress", pass: "Passed", note: "Passed, with a note", review: "Needs review", fail: "Failed", skipped: "Skipped" }[st]);
-    s.sum.textContent = building ? DOING[key] + "…" : stage.summary || "";
-    s.took.textContent = key === "read" && !building && st !== "working" && stage.extra?.reading?.how === "live" ? `AI, ${seconds(stage.ms)}` : "";
+    // A step that simply passed needs no sentence. Its ticks already say it.
+    const plain = st === "pass" && ["invoice", "vendor", "compare", "delivery"].includes(key);
+    s.sum.textContent = building ? DOING[key] + "…" : plain ? "" : stage.summary || "";
     // The list of what was checked is always there. Open the step to read what was found.
     swap(s.ticks, building || st === "working" ? null : (stage.checks || []).map((c) => { const r = c.settled ? "pass" : c.result; return h("li", { class: r }, icon({ pass: "pass", note: "note", review: "reviewFull", fail: "fail" }[r], `i-${r}`), c.label, h("span", { class: "visually-hidden" }, { pass: ", fine", note: ", worth knowing", review: ", needs attention", fail: ", failed" }[r])); }));
     const parts = stage.checks ? this.#details(stage, building) : [];

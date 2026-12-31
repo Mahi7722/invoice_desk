@@ -37,6 +37,23 @@ def test_doors():
     print("ok   the Warehouse sees no money")
 
 
+def test_received_column():
+    """The purchase orders show how much the warehouse has counted, and a new count changes it."""
+    clear = visitor("finance"); clear.post("/api/runs/clear")
+    def column():
+        return {o["id"]: o["received"] for o in visitor("finance").get("/api/records").get_json()["orders"]}
+    before = column()
+    assert before["PO-7001"]["percent"] == 100 and before["PO-7007"]["percent"] == 95, before
+    assert before["PO-7006"] == {"percent": 0, "counted": False, "lines": [{"item": "Regular carton sleeve, 2-colour print", "unit": "pcs", "ordered": 10000, "arrived": 0, "damaged": 0, "good": 0}]}, before["PO-7006"]
+    assert before["PO-7002"] is None and before["PO-7004"] is None  # Trips and cleaning have nothing to receive.
+    saved = visitor("warehouse").post("/api/warehouse/count", json={"order": "PO-7006", "lines": [{"item": "Regular carton sleeve, 2-colour print", "arrived": "9,999", "damaged": "0"}]})
+    assert saved.status_code == 200, saved.get_json()
+    assert column()["PO-7006"]["percent"] == 99  # One short is never shown as 100%.
+    clear.post("/api/runs/clear")
+    assert column()["PO-7006"]["percent"] == 0
+    print("ok   the Received column follows the warehouse's counts")
+
+
 def test_helper():
     h = History()
     for sample in ("clean", "short", "split", "bank", "waiting"):

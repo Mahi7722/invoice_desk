@@ -1,19 +1,11 @@
 // Today: what came in, what needs a person, what still has to be paid.
-import { h, swap, icon, getJSON, post, inr, shortInr, many, ago, when, shortDay, stateOf, stateTag, calm, wait } from "/js/dom.js";
+import { h, swap, icon, getJSON, post, inr, many, when, shortDay, stateOf, stateTag, calm, wait } from "/js/dom.js";
 import { firstPage } from "/js/viewer.js";
 import { DECIDED, INK, rubberStamp } from "/js/stamp.js";
 import { lines } from "/js/run.js";
+import { flow } from "/js/flow.js";
 
 const LIMIT = 4 * 1024 * 1024, EVERY = 30_000;
-const STEPS = [
-  ["Read", "Gemini turns the PDF or photo into plain fields. This is the only step that uses AI."],
-  ["Check the invoice", "Is it complete, is it ours, and do the sums add up?"],
-  ["Check the vendor", "Are they approved? Do the GST number, IRN and bank account match?"],
-  ["Find the order", "By its number, or by items and amount. It must be older than the invoice."],
-  ["Compare", "Is it a repeat? Does it fit what's left on the order?"],
-  ["Check the delivery", "Did the warehouse count as many as they billed for?"],
-  ["Decide", "Approve, ask a person, or reject, with the reasons."],
-];
 const STAGE_KEYS = ["read", "invoice", "vendor", "order", "compare", "delivery", "decide"];
 const DOING = ["Reading", "Checking the sums", "Checking the vendor", "Finding the order", "Comparing", "Checking the delivery", "Deciding"];
 const LEAN = [[-9, 2, 20], [6, 92, 4], [-3, 44, 34], [3, 60, 14]];
@@ -71,23 +63,21 @@ export class Today {
     this.buttons = h("div", { class: "row" });
     this.post = h("div", { class: "post" });
     this.list = h("section", { class: "docket", "aria-label": "Inbox" });
-    this.figures = h("dl", { class: "figs five" });
+    this.figures = h("dl", { class: "figs four" });
     swap(this.root,
       h("section", { class: "blotter" }, h("div", { class: "wrap" }, this.stack, h("div", { class: "words" }, this.title, this.line, this.warning, this.buttons, this.post), this.chooser)),
       h("div", { class: "wrap today" }, this.list, this.figures,
-        this.samples = h("section", { class: "samples" }, h("h2", {}, "Try a tricky one"), h("p", { class: "soft", style: { marginTop: "4px" } }, "Eight ready-made invoices. Two are normal and six are the kind that catch people out."),
+        this.samples = h("section", { class: "samples" }, h("h2", {}, "A few sample cases"),
           h("div", { class: "sheets" }, this.state.samples.map((s) => h("button", { class: "pick", type: "button", onclick: () => this.begin({ sample: s.id }) },
-            h("span", { class: "paper" }, h("img", { src: `/thumbs/${s.id}.webp`, alt: "", width: 560, height: 792, loading: "lazy" })), h("strong", {}, s.title), h("span", { class: "about" }, s.about), h("span", { class: "kind" }, s.kind))))),
-        h("section", { class: "how" }, h("h2", {}, "The AI reads. Fixed rules decide."),
-          h("p", { class: "soft", style: { marginTop: "4px", maxWidth: "70ch" } }, `Each invoice sent to ${this.state.company.short_name} goes through seven steps. The same details always get the same answer, and you can open any step to see why.`),
-          h("ol", { class: "steps" }, STEPS.map(([t, d], i) => h("li", {}, h("h3", {}, `${i + 1}. ${t}`), h("p", {}, d)))))));
+            h("span", { class: "paper" }, h("img", { src: `/thumbs/${s.id}.webp`, alt: "", width: 560, height: 792, loading: "lazy" })), h("strong", {}, s.title), h("span", { class: "about" }, s.about))))),
+        flow()));
     this.#dropAnywhere();
   }
 
   #isNew(item) { return !this.state.since || item.found_at > this.state.since; }
 
   #draw() {
-    const { inbox, waiting, counting, owed, paid, records } = this.data;
+    const { inbox, waiting, counting, owed, paid } = this.data;
     const fresh = inbox.waiting.filter((i) => this.#isNew(i)), older = inbox.waiting.length - fresh.length, all = inbox.waiting.length, tidy = this.results.size && !all;
     const answers = waiting.count ? `${many(waiting.count, "invoice is", "invoices are")} waiting for your answer.` : "";
     let title, line;
@@ -96,47 +86,46 @@ export class Today {
       line = "This takes a second or two.";
     } else if (this.busy) {
       title = `Checking ${many(all, "invoice")}`;
-      line = "The AI reads each one. Then the same fixed rules decide.";
+      line = "";
     } else if (tidy) {
       const n = (s) => [...this.results.values()].filter((r) => r.status === s).length, parts = [[n("approved"), "approved"], [n("review"), "for you to look at"], [n("waiting"), "waiting for the warehouse"], [n("rejected"), "rejected"]].filter(([c]) => c).map(([c, w]) => `${c} ${w}`);
       title = `${many(this.results.size, "invoice")} checked`;
-      line = `${parts.join(", ")}. Open any of them to see why.`;
+      line = `${parts.join(", ")}.`;
     } else if (fresh.length) {
       title = `${many(fresh.length, "new invoice")} came in`;
-      line = [older ? `${many(older, "older one still needs", "older ones still need")} checking.` : "", answers].filter(Boolean).join(" ") || "Check them one by one, or all at once.";
+      line = [older ? `${many(older, "older one still needs", "older ones still need")} checking.` : "", answers].filter(Boolean).join(" ");
     } else if (all) {
       title = `${many(all, "invoice still needs", "invoices still need")} checking`;
-      line = `Nothing new since your last visit. ${answers}`.trim();
+      line = answers;
     } else if (waiting.count) {
       title = many(waiting.count, "invoice needs your answer", "invoices need your answer");
-      line = inbox.connected ? "Nothing new in the inbox." : "Answer them from the dashboard, or check a new invoice.";
+      line = "";
     } else {
       title = this.data.checked ? "You're all caught up" : "Which invoice should we check?";
-      line = this.data.checked ? "Nothing is waiting. Drop in an invoice whenever you're ready." : "Drop in a PDF or a photo. You'll see every check as it happens, and the reason for the decision.";
+      line = this.data.checked ? "" : "Drop in a PDF or a photo, or try a sample.";
     }
     this.title.textContent = title;
     this.line.textContent = line;
+    this.line.hidden = !line;
     document.title = fresh.length ? `(${fresh.length}) Invoice Desk` : "Invoice Desk";
     const upload = h("button", { class: `btn ${all ? "ghost" : "light"}`, type: "button", onclick: () => this.chooser.click() }, icon("upload"), "Upload an invoice");
     swap(this.buttons, all ? h("button", { class: "btn light", type: "button", disabled: this.busy, onclick: () => this.#checkAll() }, this.busy ? "Checking…" : all === 1 ? "Check it now" : `Check all ${all}`) : null, upload,
       all ? null : h("button", { class: "btn ghost", type: "button", onclick: () => { this.samples.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }); this.samples.querySelector(".pick").focus({ preventScroll: true }); } }, "Try a sample"),
-      waiting.count && !all ? h("a", { class: "btn ghost", href: "#/dashboard/review" }, "See what's waiting") : null, h("a", { class: "btn ghost", href: "#/records/orders/update" }, icon("sheet"), "Update records"));
+      h("a", { class: "btn ghost", href: "#/records/orders/update" }, icon("sheet"), "Update records"));
     this.#address(inbox);
     this.#docket(inbox);
-    const figure = (label, value, small, link) => h("div", {}, h("dt", {}, label), h("dd", {}, value, h("small", {}, link ? h("a", { href: link }, small) : small)));
+    const figure = (label, n, small, page) => h("div", {}, h("dt", {}, label), h("dd", {}, n, n ? h("small", {}, h("a", { href: `#/dashboard/${page}` }, small)) : null));
     swap(this.figures,
-      figure("Waiting for your answer", waiting.count, waiting.count ? `${inr(waiting.total)} in total` : "Nothing right now", waiting.count ? "#/dashboard/review" : null),
-      figure("Waiting for the warehouse", counting.count, counting.count ? `${inr(counting.total)} not counted yet` : "Nothing right now", counting.count ? "#/dashboard/counting" : null),
-      figure("Approved, not paid yet", owed.count, owed.count ? `${inr(owed.total)}${owed.rows[0].pay_by ? `, next due ${shortDay(owed.rows[0].pay_by)}` : ""}` : "Nothing to pay", owed.count ? "#/dashboard/owed" : null),
-      figure("Paid", paid.count, paid.count ? `${shortInr(paid.total)} so far` : "Nothing yet", paid.count ? "#/dashboard/paid" : null),
-      figure("Company records", `${records.orders} orders`, `${records.source.name}${records.source.added?.length ? " and your changes" : ""}${records.updated_at ? `, updated ${ago(records.updated_at)}` : ""}`, "#/records"));
+      figure("Waiting for your answer", waiting.count, inr(waiting.total), "review"),
+      figure("Waiting for the warehouse", counting.count, inr(counting.total), "counting"),
+      figure("Approved, not paid yet", owed.count, `${inr(owed.total)}${owed.rows[0]?.pay_by ? `, next due ${shortDay(owed.rows[0].pay_by)}` : ""}`, "owed"),
+      figure("Paid", paid.count, inr(paid.total), "paid"));
   }
 
   #address(inbox) {
     if (!inbox.connected) return swap(this.post);
-    const copy = h("button", { class: "linklike", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(inbox.address); copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy the address"), 1800); } catch { copy.textContent = "Select it to copy"; } } }, "Copy the address");
-    const now = h("button", { class: "linklike", type: "button", onclick: async () => { now.textContent = "Looking…"; await this.look(true); now.textContent = "Look now"; } }, "Look now");
-    swap(this.post, icon("mail"), h("div", {}, h("p", {}, "Email an invoice to ", h("strong", {}, inbox.address), " and it lands here."), h("small", {}, inbox.problem || "This is a public demo, so send made-up invoices only."), h("p", { class: "acts" }, copy, now)));
+    const again = h("button", { class: "again-now", type: "button", title: "Look for new invoices now", "aria-label": "Look for new invoices now", onclick: async () => { again.classList.add("turning"); await Promise.all([this.look(true), wait(700)]); again.classList.remove("turning"); } }, icon("refresh"));
+    swap(this.post, icon("mail"), h("div", {}, h("p", {}, "Connected to ", h("strong", {}, inbox.address)), h("small", {}, inbox.problem || "All invoices sent there land here directly.")), again);
   }
 
   // ---- The inbox list
@@ -146,7 +135,7 @@ export class Today {
     const spare = Math.max(0, 5 - inbox.waiting.length), earlier = inbox.checked.filter((i) => !this.results.has(i.id)).slice(0, spare);
     const newest = (a, b) => (a.received_at < b.received_at ? 1 : -1);
     const items = [...[...inbox.waiting, ...inbox.checked.filter((i) => this.results.has(i.id))].sort(newest), ...earlier];
-    if (!items.length) { this.rows.clear(); return swap(this.list, h("p", { class: "quietly" }, "The inbox is empty. Email an invoice to the address above and watch it land here.")); }
+    if (!items.length) { this.rows.clear(); return swap(this.list, h("p", { class: "quietly" }, "No invoices yet.")); }
     const keep = new Map();
     for (const item of items) keep.set(item.id, this.rows.get(item.id) || this.#row(item));
     this.rows = keep;
@@ -166,7 +155,7 @@ export class Today {
     r.dots.hidden = true;
     if (done) return swap(r.end, stateTag(done.status), h("a", { class: "btn small", href: `#/run/${done.run_id}` }, "Open"));
     swap(r.end, h("button", { class: "btn small", type: "button", disabled: this.busy, onclick: () => this.begin({ mail: item.id, mime: item.mime }) }, "Check"),
-      h("button", { class: "linklike soft", type: "button", disabled: this.busy, "aria-label": `Remove ${item.file}`, onclick: async () => { this.data.inbox = { ...this.data.inbox, ...(await post(`/api/inbox/${item.id}/remove`)) }; this.#draw(); } }, "Remove"));
+      h("button", { class: "drop", type: "button", disabled: this.busy, title: "Remove", "aria-label": `Remove ${item.file}`, onclick: async () => { this.data.inbox = { ...this.data.inbox, ...(await post(`/api/inbox/${item.id}/remove`)) }; this.#draw(); } }, icon("fail")));
   }
 
   async look(now, first) {

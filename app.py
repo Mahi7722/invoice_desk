@@ -29,14 +29,14 @@ app.json.sort_keys = False
 history = History()
 
 SAMPLES = [
-    {"id": "clean", "title": "Clean invoice", "about": "Matches its order. One price is slightly up, inside our limit.", "kind": "Normal case"},
-    {"id": "short", "title": "Broken in transit", "about": "Bills 5,000 jars, but the warehouse counted fewer in one piece.", "kind": "Edge case"},
-    {"id": "duplicate", "title": "Paid once already", "about": "An old bill with a new number. Its IRN gives it away.", "kind": "Edge case"},
-    {"id": "split", "title": "One trip too many", "about": "Fine alone, but the third bill on this order goes past it.", "kind": "Edge case"},
-    {"id": "bank", "title": "New bank account", "about": "Everything matches, except where the money should go.", "kind": "Edge case"},
-    {"id": "waiting", "title": "Not delivered yet", "about": "Waits until the Warehouse login counts the goods.", "kind": "Edge case"},
-    {"id": "scan", "title": "Scan, no order number", "about": "A crooked photo with tax inside the price.", "kind": "Edge case"},
-    {"id": "monthly", "title": "Same amount, next month", "about": "Looks like a repeat, but it's a normal monthly bill.", "kind": "Normal case"},
+    {"id": "clean", "title": "Clean invoice", "about": "Everything matches its order.", "kind": "Normal case"},
+    {"id": "short", "title": "Broken in transit", "about": "Fewer jars arrived than billed.", "kind": "Edge case"},
+    {"id": "duplicate", "title": "Paid once already", "about": "An old bill with a new number.", "kind": "Edge case"},
+    {"id": "split", "title": "One trip too many", "about": "Goes past its order.", "kind": "Edge case"},
+    {"id": "bank", "title": "New bank account", "about": "The money would go elsewhere.", "kind": "Edge case"},
+    {"id": "waiting", "title": "Not delivered yet", "about": "Nobody has counted it.", "kind": "Edge case"},
+    {"id": "scan", "title": "Scan, no order number", "about": "A crooked photo.", "kind": "Edge case"},
+    {"id": "monthly", "title": "Same amount, next month", "about": "Looks like a repeat, but isn't.", "kind": "Normal case"},
 ]
 SAMPLE_IDS = {s["id"] for s in SAMPLES}
 
@@ -238,10 +238,11 @@ def count_delivery():
 def records_view():
     book = Book.current(history)
     ledger, names = book.paid + history.ledger(), {v["id"]: v["name"] for v in book.vendors}
+    counts = warehouse.receipts(history)
     orders = []
     for o in book.orders:
         billed = records.billed_on(o["id"], ledger)
-        orders.append({**o, "vendor": names.get(o["vendor_id"], "Unknown vendor"), "value": records.order_value(o), "billed": sum(b["net"] for b in billed),
+        orders.append({**o, "vendor": names.get(o["vendor_id"], "Unknown vendor"), "value": records.order_value(o), "billed": sum(b["net"] for b in billed), "received": warehouse.received(o, counts),
                        "invoices": [{k: b.get(k) for k in ("invoice_number", "net", "invoice_date", "status")} for b in billed]})
     paid = [{**p, "vendor": names.get(p["vendor_id"], "Unknown vendor")} for p in ledger]
     vendors = [{**v, "bank": {**v.get("bank", {}), "account": "•••• " + v["bank"]["account"][-4:] if (v.get("bank") or {}).get("account") else None}} for v in book.vendors]

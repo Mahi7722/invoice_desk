@@ -75,6 +75,8 @@ Purchase orders, vendors and paid invoices start as a made-up company, Orchid Va
 - **Upload Excel or CSV**, with any headings. The AI only works out which column is which. Plain code copies the values, so the AI can't change an amount. You see what would change, and which rows are left out and why, before anything is saved.
 - **Type an order**, or change one.
 
+**Received and billed, side by side.** Each order shows how much has arrived and how much has been billed, as a percentage. The warehouse's counts fill in the received part, so nobody in Finance can type it. A "Received" column in your own sheet is ignored for the same reason.
+
 The live demo is shared, so uploads and typed orders clear themselves after six hours. A connected sheet stays connected.
 
 Try it: change PO-7002 from 12 trips to 13, and "One trip too many" gets approved.
@@ -105,7 +107,7 @@ The rules are in [`desk/rules.py`](desk/rules.py) and on the Records page. They 
 
 ## The helper
 
-"Ask" in the corner finds an invoice, an order, a vendor or a page. The AI only works out what the question means. Plain code looks the answer up, so the numbers come from the records. It can't approve, pay or change anything.
+"Ask" on the right edge finds an invoice, an order, a vendor or a page. The AI only works out what the question means. Plain code looks the answer up, so the numbers come from the records. It can't approve, pay or change anything.
 
 ## If the AI is busy
 

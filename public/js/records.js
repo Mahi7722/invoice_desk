@@ -4,20 +4,13 @@ import { receipts } from "/js/warehouse.js";
 
 const TABS = [["orders", "Purchase orders"], ["vendors", "Vendors"], ["deliveries", "Deliveries"], ["paid", "Settled invoices"], ["rules", "Rules"]];
 const KINDS = { orders: ["order", "orders"], vendors: ["vendor", "vendors"], paid: ["paid invoice", "paid invoices"] };
-const ABOUT = {
-  orders: "Invoices are compared with these orders, before tax.",
-  vendors: "Only approved vendors can be paid, and only to the account on file.",
-  deliveries: "What the warehouse counted. Only the Warehouse login can add to this, so nobody approves their own count.",
-  paid: "New invoices are checked against this list to catch repeats. Approved uploads and emails are added to it.",
-  rules: "These settings are our own assumptions. A real company would choose its own.",
-};
 const strong = (t) => h("strong", { style: { fontWeight: 600 } }, t);
 const head = (...cols) => h("thead", {}, h("tr", {}, cols.map((c) => (Array.isArray(c) ? h("th", { class: "num" }, c[0]) : h("th", {}, c)))));
 const grid = (...kids) => h("div", { class: "scroll" }, h("table", { class: "ledger" }, kids));
 
 export class Records {
   constructor(root, tab, action, state) {
-    Object.assign(this, { root, tab: ABOUT[tab] ? tab : "orders", action, state });
+    Object.assign(this, { root, tab: TABS.some(([id]) => id === tab) ? tab : "orders", action, state });
   }
   close() { this.closed = true; }
   async open() {
@@ -28,7 +21,7 @@ export class Records {
     this.table = h("div");
     swap(this.root, h("div", { class: "wrap board" }, h("h1", {}, "Records"), this.source, this.panel,
       h("nav", { class: "tabs", "aria-label": "Records" }, TABS.map(([id, label]) => h("a", { href: `#/records/${id}`, "aria-current": String(id === this.tab) }, label))),
-      h("p", { class: "soft", style: { marginTop: "18px" } }, ABOUT[this.tab]), this.table));
+      this.tab === "rules" ? h("p", { class: "soft", style: { marginTop: "18px" } }, "Our own assumptions. A real company would set its own.") : null, this.table));
     const wanted = /^PO/i.test(this.action || "") ? this.action : null; // The helper links straight to one order.
     this.#draw(null, wanted ? [wanted] : []);
     if (wanted) this.table.querySelector(".fresh")?.scrollIntoView({ block: "center" });
@@ -46,7 +39,7 @@ export class Records {
       try { const r = await post("/api/records/refresh"); this.data = r; this.#draw(r.changes.length ? `Refreshed. ${r.changes.slice(0, 3).join(". ")}${r.changes.length > 3 ? `. And ${r.changes.length - 3} more` : ""}.` : "Refreshed. Nothing had changed.", r.changes.map((c) => c.split(/:| added$/)[0])); } catch (e) { this.#draw(e.message); }
     }, "small primary") : null;
     swap(this.source,
-      h("div", {}, h("p", {}, "These records come from ", sheet ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, `your Google Sheet, ${s.name}`) : strong("the built-in demo company"), s.added?.length ? `, plus ${s.added.join(" and ")}` : "", at ? h("span", { class: "soft" }, `. Updated ${ago(at)}`) : "", "."),
+      h("div", {}, h("p", {}, "Source: ", sheet ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, `your Google Sheet, ${s.name}`) : strong("demo records"), s.added?.length ? `, plus ${s.added.join(" and ")}` : "", at ? h("span", { class: "soft" }, `, updated ${ago(at)}`) : ""),
         !sheet && s.added?.length ? h("p", { class: "soft" }, "This demo is shared, so changes clear themselves after 6 hours.") : null,
         said ? h("p", { class: "said", role: "status" }, said) : null),
       h("div", { class: "row" }, refresh, act("sheet", sheet ? "Change sheet" : "Connect a Google Sheet", () => this.#connect()), act("upload", "Upload Excel", () => this.#upload()), act("plus", "Add an order", () => this.#order()),
@@ -121,17 +114,21 @@ export class Records {
   }
 
   // ---- The tables
+  // Received and billed sit side by side, so an order that is billed before it arrives stands out.
   _orders(d) {
-    const list = [...d.orders].sort((a, b) => this.fresh.has(b.id) - this.fresh.has(a.id));
-    return grid(head("Order", "Vendor", "What was ordered", ["Value before tax"], "Billed so far", ["Left"], ""), h("tbody", {}, list.map((o) => h("tr", { class: this.fresh.has(o.id) ? "fresh" : "" },
-      h("td", {}, strong(o.id), this.fresh.has(o.id) && this.action !== o.id ? h("span", { class: "justnow" }, "Just updated") : null, h("small", {}, o.status === "closed" ? "Closed" : o.raised ? `Raised ${niceDate(o.raised)}` : "Open"), o.kind ? h("small", {}, o.kind === "service" ? "Service" : "Goods") : null), h("td", {}, o.vendor),
-      h("td", {}, o.lines.map((l) => h("div", {}, `${count(l.quantity)} ${l.unit}, ${l.item}`, h("small", {}, `at ${inr(l.unit_price)}`)))), h("td", { class: "num" }, inr(o.value)),
-      h("td", {}, o.billed ? inr(o.billed) : "Nothing yet", h("div", { class: "meter", role: "img", "aria-label": `${Math.round((o.billed / o.value) * 100)}% billed` }, h("i", { style: { width: `${Math.min(100, (o.billed / o.value) * 100)}%` } })), o.invoices.length ? h("small", { style: { marginTop: "5px" } }, o.invoices.map((i) => i.invoice_number).join(", ")) : null),
-      h("td", { class: "num" }, inr(Math.max(0, o.value - o.billed))), h("td", {}, h("button", { class: "linklike", type: "button", "aria-label": `Change ${o.id}`, onclick: () => this.#order(o) }, "Change"))))));
+    const list = [...d.orders].sort((a, b) => this.fresh.has(b.id) - this.fresh.has(a.id) || (a.status === "closed") - (b.status === "closed"));
+    const meter = (share, what, cls, ...under) => [h("div", { class: "share" }, `${share}%`), h("div", { class: `meter ${cls}`, role: "img", "aria-label": `${share}% ${what}` }, h("i", { style: { width: `${Math.min(100, share)}%` } })), under.map((t) => h("small", {}, t))];
+    const billed = (o) => meter(o.value ? Math.min(100, Math.round((o.billed / o.value) * 100)) : 0, "billed", "", `${inr(o.billed)} of ${inr(o.value)}`);
+    const received = (r) => (!r ? h("span", { class: "soft" }, "Service") : !r.counted ? meter(0, "received", "in", "Not counted yet") : meter(r.percent, "received", "in", ...r.lines.map((l) => `${count(l.good)} of ${count(l.ordered)} ${l.unit}`)));
+    return grid(head("Order", "What was ordered", "Received", "Billed, before tax", ""), h("tbody", {}, list.map((o) => h("tr", { class: this.fresh.has(o.id) ? "fresh" : "" },
+      h("td", {}, strong(o.id), this.fresh.has(o.id) && this.action !== o.id ? h("span", { class: "justnow" }, "Just updated") : null, h("div", {}, o.vendor), h("small", {}, o.status === "closed" ? "Closed" : o.raised ? niceDate(o.raised) : "Open")),
+      h("td", {}, o.lines.map((l) => h("div", {}, `${count(l.quantity)} ${l.unit}, ${l.item}`, h("small", {}, `at ${inr(l.unit_price)}`)))),
+      h("td", {}, received(o.received)), h("td", {}, billed(o)),
+      h("td", { class: "num" }, h("button", { class: "linklike", type: "button", "aria-label": `Change ${o.id}`, onclick: () => this.#order(o) }, "Change"))))));
   }
   _vendors(d) {
     return grid(head("Vendor", "Supplies", "Status", "Bank account on file", "Who to call"), h("tbody", {}, d.vendors.map((v) => h("tr", {},
-      h("td", {}, strong(v.name), v.gstin ? h("small", {}, `GST ${v.gstin}`) : null, h("small", {}, v.e_invoice ? "Needs an IRN" : v.e_invoice === false ? "No IRN needed" : "")), h("td", {}, v.supplies || ""),
+      h("td", {}, strong(v.name), v.gstin ? h("small", {}, `GST ${v.gstin}`) : null, v.e_invoice === false ? h("small", {}, "No IRN needed") : null), h("td", {}, v.supplies || ""),
       h("td", {}, h("span", { class: `state ${v.status === "approved" ? "approved" : "rejected"}` }, icon(v.status === "approved" ? "tick" : "cross"), v.status === "approved" ? "Approved" : "Blocked"), v.blocked_reason ? h("small", {}, v.blocked_reason) : null),
       h("td", { class: "figures" }, v.bank?.account || "None", h("small", {}, v.bank?.name || "")), h("td", { class: "figures" }, v.contact || "", h("small", {}, v.phone || ""))))));
   }

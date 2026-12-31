@@ -48,6 +48,8 @@ Purchase orders, vendors and paid invoices start as a made-up company, Orchid Va
 - **Upload Excel or CSV**, with any headings. The AI only works out which column is which. Plain code copies the values, so the AI can't change an amount. You see what would change, and which rows are left out and why, before anything is saved.
 - **Type an order**, or change one.
 
+The live demo is shared, so uploads and typed orders clear themselves after six hours. A connected sheet stays connected.
+
 Try it: change PO-7002 from 12 trips to 13, and "One trip too many" gets approved.
 
 ## The shared inbox

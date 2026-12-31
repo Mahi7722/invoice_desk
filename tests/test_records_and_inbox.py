@@ -78,6 +78,19 @@ def test_typed_orders():
     print("ok   incomplete orders are refused with a reason")
 
 
+def test_demo_changes_expire():
+    h, kept = History(), []
+    real = h.set_value
+    h.set_value = lambda name, value, seconds=None: (kept.append((name, seconds)), real(name, value, seconds))[1]
+    importer.typed_order({"order_number": "PO-7050", "vendor_id": "V-101", "lines": [{"item": "Tape", "quantity": "5", "unit_price": "10"}]}, h)
+    assert kept == [("records", 6 * 60 * 60)]
+    book = Book.current(h)
+    book.source = {"kind": "sheet", "name": "Ours", "url": "x"}
+    book.save(h)
+    assert kept[-1] == ("records", None)
+    print("ok   typed changes expire, a connected sheet doesn't")
+
+
 def email_with(name, data, kind=("application", "pdf")):
     m = EmailMessage()
     m["From"], m["Subject"], m["Date"], m["Message-ID"] = "Ritu Malhotra <ritu@bluepeak.test>", "Invoice", "Thu, 31 Dec 2026 10:00:00 +0530", "<1@x>"

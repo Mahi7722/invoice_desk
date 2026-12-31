@@ -41,6 +41,7 @@ export class Records {
     }, "small primary") : null;
     swap(this.source,
       h("div", {}, h("p", {}, "These records come from ", sheet ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, `your Google Sheet, ${s.name}`) : strong("the built-in demo company"), s.added?.length ? `, plus ${s.added.join(" and ")}` : "", at ? h("span", { class: "soft" }, `. Updated ${ago(at)}`) : "", "."),
+        !sheet && s.added?.length ? h("p", { class: "soft" }, "This demo is shared, so changes clear themselves after 6 hours.") : null,
         said ? h("p", { class: "said", role: "status" }, said) : null),
       h("div", { class: "row" }, refresh, act("sheet", sheet ? "Change sheet" : "Connect a Google Sheet", () => this.#connect()), act("upload", "Upload Excel", () => this.#upload()), act("plus", "Add an order", () => this.#order()),
         sheet || s.added?.length ? h("button", { class: "linklike", type: "button", onclick: async () => { this.data = await post("/api/records/restore"); this.#shut(); this.#draw("The demo records are back."); } }, "Restore demo records") : null));

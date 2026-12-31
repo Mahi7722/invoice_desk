@@ -37,6 +37,9 @@ def billed_on(order_id, ledger):
     return [entry for entry in ledger if entry.get("po_id") == order_id]
 
 
+KEEP_CHANGES = 6 * 60 * 60  # The demo is shared, so uploads and typed orders clear themselves after six hours. A connected sheet stays.
+
+
 class Book:
     """One complete set of records, and where they came from."""
 
@@ -58,7 +61,8 @@ class Book:
 
     def save(self, history):
         self.updated_at = now()
-        history.set_value("records", {"vendors": self.vendors, "orders": self.orders, "paid": self.paid, "source": self.source, "updated_at": self.updated_at})
+        history.set_value("records", {"vendors": self.vendors, "orders": self.orders, "paid": self.paid, "source": self.source, "updated_at": self.updated_at},
+                          None if self.source.get("kind") == "sheet" else KEEP_CHANGES)
         return self
 
     def vendor(self, vendor_id):

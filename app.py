@@ -6,6 +6,7 @@ On Vercel the same file is found and started automatically.
 import json
 import os
 import re
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -41,7 +42,7 @@ SAMPLE_IDS = {s["id"] for s in SAMPLES}
 
 
 # ---- The door ------------------------------------------------------------------------------------
-ANYONE = {"/api/state", "/api/login", "/api/logout", "/api/health", "/api/try-excel"}
+ANYONE = {"/api/state", "/api/login", "/api/logout", "/api/health", "/api/try-excel", "/api/try-ask"}
 BOTH = {"/api/warehouse", "/api/ask"}
 
 
@@ -305,6 +306,14 @@ def ask_helper():
     sent = request.get_json(silent=True) or {}
     earlier = sent.get("earlier") if isinstance(sent.get("earlier"), list) else []
     return jsonify(helper.ask(sent.get("question"), earlier, session["who"]["role"], Book.current(history), history, inbox.address() if inbox.connected() else None))
+
+
+@app.get("/api/try-ask")
+def try_ask():
+    """Shows how the AI understands a question, without looking anything up. For checking the live site."""
+    started, question = time.time(), request.args.get("q", "What do we still have to pay?")[:300]
+    got, by = helper.understand(question, [], Book.demo().vendors)
+    return jsonify(question=question, understood=got, by=by, seconds=round(time.time() - started, 1))
 
 
 # ---- Runs --------------------------------------------------------------------------------------------

@@ -202,6 +202,18 @@ def by_words(question, vendors):
     return {"wants": "vendor", "vendor": vendor["name"]} if vendor else {"wants": "unclear"}
 
 
+def understand(question, earlier, vendors):
+    """What should be looked up? Returns the search, and who worked it out."""
+    names = "; ".join(f"{v['name']} ({(v.get('supplies') or 'supplies not known').lower()})" for v in vendors[:80])
+    before = " | ".join(re.sub(r"\s+", " ", str(q))[:200] for q in (earlier or [])[-3:]) or "none"
+    topics = "; ".join(f"{t}: {h[0].lower()}" for t, h in HELP.items())
+    try:
+        got, model, _ = ask_gemini([], PROMPT % (topics, names, before, question), SCHEMA, limit=14)
+        return got, model_label(model)
+    except ReaderUnavailable:
+        return by_words(question, vendors), "search"
+
+
 def ask(question, earlier, role, book, history, address=None):
     question = re.sub(r"\s+", " ", str(question or "")).strip()[:300]
     if not question:
@@ -212,15 +224,7 @@ def ask(question, earlier, role, book, history, address=None):
         return about_order(hit, book, ledger, receipts, runs, role)
     if kind == "invoice" and role == "finance":
         return about_invoice(hit, runs, book, ledger)
-    by = "search"
-    try:
-        vendors = "; ".join(f"{v['name']} ({(v.get('supplies') or 'supplies not known').lower()})" for v in book.vendors[:80])
-        before = " | ".join(re.sub(r"\s+", " ", str(q))[:200] for q in (earlier or [])[-3:]) or "none"
-        topics = "; ".join(f"{t}: {h[0].lower()}" for t, h in HELP.items())
-        got, model, _ = ask_gemini([], PROMPT % (topics, vendors, before, question), SCHEMA, limit=14)
-        by = model_label(model)
-    except ReaderUnavailable:
-        got = by_words(question, book.vendors)
+    got, by = understand(question, earlier, book.vendors)
     found = _look_up(got if isinstance(got, dict) else {}, runs, book, ledger, receipts, role, address)
     if not found:
         found = _answer("I can find invoices, orders, vendors and payments, or show you how something works. Try one of these." if role == "finance" else "I can tell you what's still to come, what was counted and how to count it. Try one of these.")

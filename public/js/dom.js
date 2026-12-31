@@ -38,6 +38,7 @@ const SHAPES = {
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   chat: '<path d="M4 5.5h16v11H11l-4.5 3.5v-3.5H4z"/><path d="M8 9.5h8M8 12.8h5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.3l3.4 2"/>',
   upload: '<path d="M12 16V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 15v4.5h15V15"/>',
 };
 export function icon(name, cls = "") {
@@ -51,8 +52,11 @@ export function icon(name, cls = "") {
 export const STATUS = {
   approved: { word: "Approved", icon: "tick" },
   review: { word: "Needs review", icon: "reviewFull" },
+  waiting: { word: "On hold", icon: "clock" },
   rejected: { word: "Rejected", icon: "cross" },
 };
+// An invoice that only waits for the warehouse isn't Finance's to answer, so it gets its own word and colour.
+export const stateOf = (x) => (x.status === "review" && x.issue === "not_received" ? "waiting" : x.status);
 export const stateTag = (status) => h("span", { class: `state ${status}` }, icon(STATUS[status].icon), STATUS[status].word);
 
 export function inr(n) {

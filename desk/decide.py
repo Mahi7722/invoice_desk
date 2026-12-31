@@ -139,7 +139,7 @@ def describe(issue, ctx):
                     actions=([button("part", f"Pay for {part['words']} only: {inr(part['total'])}", True)] if part else []) + [send_back],
                     email=email(ctx, f"Invoice {ref}: less arrived than you billed for", lines + [f"Please send a credit note for the difference, or replace the missing goods.{owed}"] + ([f"Our receipt is {got['id']}, dated {nice_date(got['date'])}."] if got else [])))
     if i == "not_received":
-        return dict(headline="Waiting for the warehouse to count it", next=f"Nobody has counted {order['id']} yet, so nothing is paid. The app checks this invoice again by itself as soon as they do.",
+        return dict(headline="Waiting for the warehouse to count it", next="Nothing is paid until they do. The app then checks this invoice again by itself.",
                     question=None, actions=[button("recheck", "Check again")], email=None)
     if i == "irn_wrong":
         sure = issue["result"] == "fail"

@@ -29,6 +29,7 @@
   --stamp-wash: #e9ecfa;
   --ok: #13754a;
   --ok-wash: #e2f2ea;
+  --wait: #7a5015;
   --hold: #a35600;
   --hold-wash: #fbefdd;
   --stop: #b92d29;
@@ -236,7 +237,7 @@ button { cursor: pointer; }
 .rubber.lands { animation: stamp .3s cubic-bezier(.2, 1.1, .4, 1) both; }
 @keyframes stamp { from { transform: translate(-50%, -50%) rotate(-15deg) scale(1.9); opacity: 0; } 55% { opacity: 1; } to { transform: translate(-50%, -50%) rotate(-9deg) scale(1); } }
 
-.trail { background: var(--paper); padding: 28px 40px 64px; min-width: 0; }
+.trail { background: var(--paper); padding: 28px 62px 64px 40px; min-width: 0; }
 .trail > * { max-width: 760px; }
 
 /* Payment, after an approval */
@@ -255,6 +256,7 @@ input[readonly] { background: #eef2f1; }
 .verdict svg { width: 30px; height: 30px; flex: none; }
 .decision.approved .verdict { color: var(--ok); }
 .decision.review .verdict { color: var(--hold); }
+.decision.waiting .verdict { color: var(--wait); }
 .decision.rejected .verdict { color: var(--stop); }
 .headline { margin-top: 10px; font-size: 20px; font-weight: 600; line-height: 1.35; text-wrap: pretty; }
 .next { margin-top: 6px; max-width: 66ch; }
@@ -331,7 +333,7 @@ input[readonly] { background: #eef2f1; }
 .found .none { color: var(--hold); font-weight: 400; }
 .appear { animation: appear .22s ease-out; }
 @keyframes appear { from { opacity: 0; } }
-.i-pass { color: var(--ok); } .i-note { color: var(--ink-soft); } .i-review { color: var(--hold); } .i-fail { color: var(--stop); }
+.i-pass { color: var(--ok); } .i-note { color: var(--ink-soft); } .i-review { color: var(--hold); } .i-waiting { color: var(--wait); } .i-fail { color: var(--stop); }
 
 /* Evidence inside a step */
 .evidence { margin-top: 16px; }
@@ -413,7 +415,7 @@ input[readonly] { background: #eef2f1; }
 .ledger tr.go:hover a { text-decoration: underline; }
 .state { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; }
 .state svg { width: 17px; height: 17px; }
-.state.approved { color: var(--ok); } .state.review { color: var(--hold); } .state.rejected { color: var(--stop); }
+.state.approved { color: var(--ok); } .state.review { color: var(--hold); } .state.waiting { color: var(--wait); } .state.rejected { color: var(--stop); }
 .empty { margin-top: 28px; background: var(--paper); border-top: 2px solid var(--ink); padding: 40px 28px; }
 .empty .btn { margin-top: 16px; }
 .notice { margin-top: 22px; background: var(--hold-wash); padding: 12px 16px; border-radius: 6px; max-width: 80ch; }
@@ -448,8 +450,8 @@ input[readonly] { background: #eef2f1; }
 .meter i { display: block; height: 100%; background: var(--stamp); }
 .ledger small { display: block; color: var(--ink-soft); font-size: 14px; }
 
-/* The helper in the corner */
-.helper-tab { position: fixed; z-index: 30; right: 24px; bottom: 22px; display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 20px 0 16px; border: 0; border-radius: 24px; background: var(--ink); color: #fff; font-weight: 500; font-size: 16.5px; box-shadow: 0 8px 22px rgba(23, 35, 59, .28); }
+/* The helper: a small tab on the right edge, so it never covers a button in a list */
+.helper-tab { position: fixed; z-index: 30; right: 0; top: 46%; display: grid; justify-items: center; gap: 3px; width: 50px; padding: 11px 0 9px; border: 0; border-radius: 10px 0 0 10px; background: var(--ink); color: #fff; font-weight: 500; font-size: 15px; line-height: 1.2; box-shadow: 0 6px 18px rgba(23, 35, 59, .25); }
 .helper-tab:hover { background: #26365a; }
 .helper-tab svg { width: 23px; height: 23px; }
 .helper { position: fixed; z-index: 30; right: 0; top: var(--bar); bottom: 0; width: 400px; display: flex; flex-direction: column; background: var(--paper); border-left: 1px solid var(--desk-deep); box-shadow: -14px 0 34px rgba(23, 35, 59, .13); }
@@ -472,6 +474,8 @@ a.found-card:hover { background: #f0f4f3; }
 .thinking i:nth-child(2) { animation-delay: .2s; } .thinking i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { from { opacity: .15; } }
 
+/* Narrower screens: leave a lane for the helper's tab */
+@media (min-width: 861px) and (max-width: 1380px) { #view .wrap { padding-left: 58px; padding-right: 58px; } }
 @media (max-width: 1180px) {
   .how .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tally-row { grid-template-columns: minmax(0, 1fr) 120px 140px; } .tally output { grid-column: 1 / -1; min-height: 0; }
@@ -480,7 +484,7 @@ a.found-card:hover { background: #f0f4f3; }
   .blotter h1 { font-size: 42px; }
   .sheet { width: 188px; } .stack { height: 306px; }
   .mail li { grid-template-columns: 62px minmax(0, 1fr) 120px auto; } .mail time { display: none; } .mail .end { grid-column: 4; }
-  .trail { padding-left: 28px; padding-right: 28px; }
+  .trail { padding-left: 28px; }
   .figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .figs:not(.five) div:nth-child(4) { border-left: 0; }
 }
@@ -501,14 +505,14 @@ a.found-card:hover { background: #f0f4f3; }
   .way { grid-template-columns: 60px minmax(0, 1fr); } .way > :last-child { grid-column: 2; }
   .ticks { padding-left: 0; }
   .today, .board, .trail { padding-bottom: 96px; }
-  .helper { width: 100%; } .helper-tab { right: 16px; bottom: 16px; }
+  .helper { width: 100%; } .helper-tab { right: 16px; bottom: 16px; top: auto; display: flex; align-items: center; gap: 9px; width: auto; min-height: 48px; padding: 0 20px 0 16px; border-radius: 24px; font-size: 16.5px; }
   .health > button span:last-child { display: none; }
   .panel { width: min(350px, calc(100vw - 32px)); }
   .sheets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .how .steps, .split { grid-template-columns: minmax(0, 1fr); }
   .run { grid-template-columns: minmax(0, 1fr); }
   .desk { position: relative; top: 0; height: 62vh; padding: 16px; }
-  .trail { padding: 22px 18px 48px; }
+  .trail { padding: 22px 18px 96px; }
   .found { grid-template-columns: minmax(0, 1fr); }
   .checks li { grid-template-columns: 20px 1fr; }
   .checks li > :nth-child(3), .pair { grid-column: 2; }

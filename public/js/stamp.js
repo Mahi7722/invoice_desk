@@ -1,7 +1,9 @@
 // The rubber stamp, drawn as an uneven ink print.
 import { h } from "/js/dom.js";
 
-export const INK = { green: "#13754a", amber: "#b96500", red: "#b92d29", blue: "#2d45b8" };
+export const INK = { green: "#13754a", amber: "#b96500", red: "#b92d29", blue: "#2d45b8", brown: "#7a5015" };
+// What each decision looks like on paper.
+export const DECIDED = { approved: ["APPROVED", INK.green], review: ["NEEDS REVIEW", INK.amber], waiting: ["ON HOLD", INK.brown], rejected: ["REJECTED", INK.red] };
 let n = 0;
 
 export function rubberStamp(word, iso, ink, { lands = true, cls = "" } = {}) {

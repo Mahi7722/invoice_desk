@@ -1,7 +1,7 @@
 // Today: what came in, what needs a person, what still has to be paid.
-import { h, swap, icon, getJSON, post, inr, shortInr, many, ago, when, shortDay, stateTag, calm, wait } from "/js/dom.js";
+import { h, swap, icon, getJSON, post, inr, shortInr, many, ago, when, shortDay, stateOf, stateTag, calm, wait } from "/js/dom.js";
 import { firstPage } from "/js/viewer.js";
-import { INK, rubberStamp } from "/js/stamp.js";
+import { DECIDED, INK, rubberStamp } from "/js/stamp.js";
 import { lines } from "/js/run.js";
 
 const LIMIT = 4 * 1024 * 1024, EVERY = 30_000;
@@ -16,7 +16,6 @@ const STEPS = [
 ];
 const STAGE_KEYS = ["read", "invoice", "vendor", "order", "compare", "delivery", "decide"];
 const DOING = ["Reading", "Checking the sums", "Checking the vendor", "Finding the order", "Comparing", "Checking the delivery", "Deciding"];
-const STAMP = { approved: ["APPROVED", INK.green], review: ["NEEDS REVIEW", INK.amber], rejected: ["REJECTED", INK.red] };
 const LEAN = [[-9, 2, 20], [6, 92, 4], [-3, 44, 34], [3, 60, 14]];
 
 // Phone photos are often too big to upload, so shrink them first.
@@ -99,7 +98,7 @@ export class Today {
       title = `Checking ${many(all, "invoice")}`;
       line = "The AI reads each one. Then the same fixed rules decide.";
     } else if (tidy) {
-      const n = (s) => [...this.results.values()].filter((r) => r.status === s).length, parts = [[n("approved"), "approved"], [n("review"), "for you to look at"], [n("rejected"), "rejected"]].filter(([c]) => c).map(([c, w]) => `${c} ${w}`);
+      const n = (s) => [...this.results.values()].filter((r) => r.status === s).length, parts = [[n("approved"), "approved"], [n("review"), "for you to look at"], [n("waiting"), "waiting for the warehouse"], [n("rejected"), "rejected"]].filter(([c]) => c).map(([c, w]) => `${c} ${w}`);
       title = `${many(this.results.size, "invoice")} checked`;
       line = `${parts.join(", ")}. Open any of them to see why.`;
     } else if (fresh.length) {
@@ -126,7 +125,7 @@ export class Today {
     this.#docket(inbox);
     const figure = (label, value, small, link) => h("div", {}, h("dt", {}, label), h("dd", {}, value, h("small", {}, link ? h("a", { href: link }, small) : small)));
     swap(this.figures,
-      figure("Waiting for your answer", waiting.count, waiting.count ? `${inr(waiting.total)} on hold` : "Nothing right now", waiting.count ? "#/dashboard/review" : null),
+      figure("Waiting for your answer", waiting.count, waiting.count ? `${inr(waiting.total)} in total` : "Nothing right now", waiting.count ? "#/dashboard/review" : null),
       figure("Waiting for the warehouse", counting.count, counting.count ? `${inr(counting.total)} not counted yet` : "Nothing right now", counting.count ? "#/dashboard/counting" : null),
       figure("Approved, not paid yet", owed.count, owed.count ? `${inr(owed.total)}${owed.rows[0].pay_by ? `, next due ${shortDay(owed.rows[0].pay_by)}` : ""}` : "Nothing to pay", owed.count ? "#/dashboard/owed" : null),
       figure("Paid", paid.count, paid.count ? `${shortInr(paid.total)} so far` : "Nothing yet", paid.count ? "#/dashboard/paid" : null),
@@ -160,7 +159,7 @@ export class Today {
     return r;
   }
   #paint(item) {
-    const r = this.rows.get(item.id), done = this.results.get(item.id) || (item.status === "checked" && { status: item.result?.status, run_id: item.run_id });
+    const r = this.rows.get(item.id), done = this.results.get(item.id) || (item.status === "checked" && item.result && { status: stateOf(item.result), run_id: item.run_id });
     if (r.running) return;
     r.tag.textContent = done ? "" : this.#isNew(item) ? "New" : "Older";
     r.tag.className = `tag${!done && this.#isNew(item) ? " new" : ""}`;
@@ -187,7 +186,7 @@ export class Today {
     const queue = this.data.inbox.waiting.slice();
     this.#draw();
     const worker = async () => { for (let item = queue.shift(); item && !this.closed; item = queue.shift()) await this.#checkHere(item); };
-    await Promise.all([worker(), worker()]);
+    await Promise.all([worker(), worker(), worker()]);
     this.busy = false;
     if (this.closed) return;
     this.data = await getJSON("/api/today").catch(() => this.data);
@@ -215,8 +214,8 @@ export class Today {
           const d = step.run.decision;
           r.dots.lastElementChild.className = { approved: "pass", review: "review", rejected: "fail" }[d.status];
           await wait(250);
-          this.results.set(item.id, { status: d.status, run_id: step.run.id });
-          this.#stampPaper(item, d.status);
+          this.results.set(item.id, { status: stateOf(d), run_id: step.run.id });
+          this.#stampPaper(item, stateOf(d));
         }
         if (step.event === "error") throw new Error(step.error);
       }
@@ -259,7 +258,7 @@ export class Today {
     }
     el.style.zIndex = this.top++;
     el.querySelectorAll(".rubber").forEach((x) => x.remove());
-    el.append(rubberStamp(STAMP[status][0], new Date().toISOString(), STAMP[status][1], { cls: "small" }));
+    el.append(rubberStamp(DECIDED[status][0], new Date().toISOString(), DECIDED[status][1], { cls: "small" }));
   }
 
   // ---- Files from this computer

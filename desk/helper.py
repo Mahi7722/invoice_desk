@@ -94,7 +94,7 @@ def about_invoice(wanted, runs, book, ledger):
     if not hits:
         return None
     r = hits[0]
-    lead = {"approved": f"{r['invoice_number']} is paid." if r.get("paid_on") else f"{r['invoice_number']} is approved, but not paid yet.", "review": f"{r['invoice_number']} is on hold: {r['label'][0].lower() + r['label'][1:]}.",
+    lead = {"approved": f"{r['invoice_number']} is paid." if r.get("paid_on") else f"{r['invoice_number']} is approved, but not paid yet.", "review": f"{r['invoice_number']} {'is on hold' if r['issue'] == 'not_received' else 'needs your answer'}: {r['label'][0].lower() + r['label'][1:]}.",
             "rejected": f"{r['invoice_number']} was rejected: {r['label'][0].lower() + r['label'][1:]}."}[r["status"]]
     return _answer(lead + (f" It was checked {len(exact)} times, and the latest is first." if len(exact) > 1 else ""), map(run_card, hits))
 

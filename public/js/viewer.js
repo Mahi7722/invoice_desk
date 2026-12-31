@@ -1,6 +1,6 @@
 // Shows the invoice, draws boxes around what was read, and stamps the decision on it.
 import { h, swap, calm } from "/js/dom.js";
-import { INK, rubberStamp } from "/js/stamp.js";
+import { DECIDED, INK, rubberStamp } from "/js/stamp.js";
 
 let library;
 const pdfjs = () => (library ??= import("/vendor/pdf.min.js").then((lib) => {
@@ -224,7 +224,7 @@ export class Viewer {
     this.paidMark?.remove();
     const leaf = this.leaves[0];
     if (!leaf) return;
-    const [word, ink] = { approved: ["APPROVED", INK.green], review: ["NEEDS REVIEW", INK.amber], rejected: ["REJECTED", INK.red] }[status];
+    const [word, ink] = DECIDED[status];
     this.spot = this.#emptySpot(0.42, 0.2);
     this.rubber = rubberStamp(word, iso, ink, { lands: land });
     Object.assign(this.rubber.style, { left: `${this.spot.x * 100}%`, top: `${this.spot.y * 100}%` });

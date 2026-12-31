@@ -77,7 +77,7 @@ def _attachments(message):
             continue
         name = re.sub(r"[^\w .()\-]", "", name)[:80] or f"invoice{TYPES[kind]}"
         found.append({"name": name, "mime": kind, "data": data})
-    return found[:5]
+    return found[:8]
 
 
 def _items(uid, message):
@@ -177,7 +177,7 @@ def public(item):
 def listing(history):
     items = sorted(history.items("mail"), key=lambda i: i["received_at"], reverse=True)
     waiting = [public(i) for i in items if i["status"] == "waiting"]
-    latest = {s["id"]: {"status": s["status"], "label": s["label"]} for s in history.summaries()} if len(items) > len(waiting) else {}
+    latest = {s["id"]: {"status": s["status"], "issue": s.get("issue"), "label": s["label"]} for s in history.summaries()} if len(items) > len(waiting) else {}
     done = [{**public(i), "result": latest.get(i["run_id"]) or i["result"]} for i in items if i["status"] == "checked"]  # An answer or a count may have changed it since.
     return {"waiting": waiting[:60], "checked": done[:8], "checked_count": len(done)}
 

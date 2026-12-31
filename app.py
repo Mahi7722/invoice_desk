@@ -354,7 +354,7 @@ def start_run():
                 if step["event"] == "decision":
                     if item:
                         d = step["run"]["decision"]
-                        inbox.update(item, history, status="checked", run_id=step["run"]["id"], result={"status": d["status"], "label": d["label"]})
+                        inbox.update(item, history, status="checked", run_id=step["run"]["id"], result={"status": d["status"], "issue": d["issue"], "label": d["label"]})
                     step["run"] = with_reply(step["run"])
                 yield json.dumps(step, ensure_ascii=False, separators=(",", ":")) + "\n"
         except Exception:

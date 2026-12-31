@@ -1,5 +1,5 @@
 // One invoice, either being checked live or opened again from the history.
-import { h, add, swap, icon, STATUS, inr, count, clock, seconds, wait, getJSON, post, niceDate, localDay } from "/js/dom.js";
+import { h, add, swap, icon, STATUS, stateOf, inr, count, clock, seconds, wait, getJSON, post, niceDate, localDay } from "/js/dom.js";
 import { Viewer } from "/js/viewer.js";
 
 const STEPS = [["read", "Read the invoice"], ["invoice", "Check the invoice"], ["vendor", "Check the vendor"], ["order", "Find the purchase order"], ["compare", "Compare with the order"], ["delivery", "Check the delivery"], ["decide", "Decide"]];
@@ -116,7 +116,8 @@ export class RunView {
     await this.shown;
     if (this.closed) return;
     this.#marks(run);
-    this.viewer.stamp(run.decision.status, run.audit.find((a) => a.what.startsWith(STATUS[run.decision.status].word))?.at || run.at, false);
+    const now = stateOf(run.decision);
+    this.viewer.stamp(now, run.audit.find((a) => a.what.startsWith(STATUS[now].word))?.at || run.at, false);
     if (run.payment) this.viewer.stampPaid(run.payment.paid_on, false);
   }
 
@@ -130,7 +131,7 @@ export class RunView {
     if (landing) {
       this.#marks(run);
       this.viewer.quiet();
-      this.viewer.stamp(run.decision.status, run.audit.at(-1).at);
+      this.viewer.stamp(stateOf(run.decision), run.audit.at(-1).at);
       if (matchMedia("(min-width: 861px)").matches) scrollTo({ top: 0, behavior: "smooth" });
     }
   }
@@ -147,9 +148,9 @@ export class RunView {
   }
 
   #decide(run) {
-    const d = run.decision, s = STATUS[d.status], paid = run.payment;
-    const reasonIcon = { approved: "pass", review: "reviewFull", rejected: "fail" }[d.status], tone = { approved: "i-pass", review: "i-review", rejected: "i-fail" }[d.status];
-    this.decision.className = `decision ${d.status}`;
+    const d = run.decision, now = stateOf(d), s = STATUS[now], paid = run.payment;
+    const reasonIcon = { approved: "pass", review: "reviewFull", waiting: "clock", rejected: "fail" }[now], tone = { approved: "i-pass", review: "i-review", waiting: "i-waiting", rejected: "i-fail" }[now];
+    this.decision.className = `decision ${now}`;
     swap(this.decision,
       h("p", { class: "verdict" }, icon(s.icon), paid ? "Approved and paid" : s.word),
       h("p", { class: "headline" }, paid ? `Paid ${inr(d.pay.amount)} on ${niceDate(paid.paid_on)}` : d.headline),

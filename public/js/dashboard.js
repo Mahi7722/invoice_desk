@@ -1,5 +1,5 @@
 // Every past run: totals, what's waiting for a person, and the full list.
-import { h, swap, getJSON, inr, shortInr, count, when, shortDay, stateTag } from "/js/dom.js";
+import { h, swap, getJSON, inr, shortInr, count, when, shortDay, stateOf, stateTag } from "/js/dom.js";
 
 const share = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const sum = (rows, key) => rows.reduce((t, r) => t + (r[key] || 0), 0);
@@ -37,7 +37,7 @@ export async function dashboard(root, start = "all") {
       waiting.length > 4 ? h("li", { class: "soft" }, `And ${count(waiting.length - 4)} more in the list below.`) : null)
     : h("p", { class: "soft", style: { marginTop: "10px" } }, "Nothing is waiting."));
 
-  const counting = waiting.filter((r) => r.issue === "not_received"), sets = { all: runs, approved: ok, review: waiting, counting, rejected: no, owed, paid: settled };
+  const counting = waiting.filter((r) => stateOf(r) === "waiting"), sets = { all: runs, approved: ok, review: waiting.filter((r) => stateOf(r) === "review"), counting, rejected: no, owed, paid: settled };
   let pick = sets[start] ? start : "all", words = "";
   const table = h("tbody");
   const chips = [["all", "All"], ["review", "Needs review"], ["counting", "Waiting for the warehouse"], ["owed", "To pay"], ["paid", "Paid"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([id, label]) =>
@@ -49,7 +49,7 @@ export async function dashboard(root, start = "all") {
       const link = `#/run/${r.id}`;
       return h("tr", { class: "go", onclick: () => { location.hash = link; } },
         h("td", { class: "figures" }, when(r.at)), h("td", {}, h("a", { href: link, onclick: (e) => e.stopPropagation() }, r.vendor || "Unknown vendor")), h("td", {}, r.invoice_number || "None"),
-        h("td", { class: "num" }, r.currency && r.currency !== "INR" && r.total !== null ? `${r.currency} ${count(r.total)}` : inr(r.total)), h("td", {}, stateTag(r.status)),
+        h("td", { class: "num" }, r.currency && r.currency !== "INR" && r.total !== null ? `${r.currency} ${count(r.total)}` : inr(r.total)), h("td", {}, stateTag(stateOf(r))),
         h("td", {}, r.status === "approved" ? (r.by === "person" ? (r.label === "Approved in part" ? "Part paid, by a person" : "Cleared by a person") : "Every check passed") : r.label),
         h("td", {}, r.status !== "approved" ? h("span", { class: "soft" }, "None") : r.paid_on ? `Paid ${shortDay(r.paid_on)}` : r.pay_by ? h("strong", { style: { fontWeight: 500 } }, `Due ${shortDay(r.pay_by)}`) : "Not paid yet"),
         h("td", {}, r.source === "sample" ? "Sample" : r.source === "email" ? `Email, ${r.from}` : "Upload"));

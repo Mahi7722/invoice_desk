@@ -166,7 +166,7 @@ def process(data, info, name, source, sample_id, history, save=True, models=None
 def finish(run, ctx, begun, log):
     d = decide(ctx, run["stages"])
     run["decision"], run["vendor_name"], run["order_id"] = d, (ctx.get("vendor") or {}).get("name"), (ctx.get("order") or {}).get("id")
-    word = {"approved": "Approved", "review": "Needs review", "rejected": "Rejected"}[d["status"]]
+    word = "On hold" if d["issue"] == "not_received" else {"approved": "Approved", "review": "Needs review", "rejected": "Rejected"}[d["status"]]
     tail = f"{word}. {d['headline']}."
     status = {"approved": "pass", "review": "review", "rejected": "fail"}[d["status"]]
     done = {"key": "decide", "title": "Decide", "status": status, "summary": tail, "checks": [], "extra": {}, "ms": 0}

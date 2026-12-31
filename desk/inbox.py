@@ -180,6 +180,11 @@ def update(item, history, **changes):
     history.put_items("mail", {item["id"]: item})
 
 
+def reopen(history):
+    """Put every checked email back as new. Used by "Start fresh", so a demo can be repeated."""
+    history.put_items("mail", {i["id"]: {**i, "status": "waiting", "run_id": None, "result": None, "found_at": now()} for i in history.items("mail") if i["status"] == "checked"})
+
+
 # ---- Replies --------------------------------------------------------------------------------------------
 def reply_plan(run, history):
     """Who the reply may go to. Returns (address, reason it can't be sent)."""

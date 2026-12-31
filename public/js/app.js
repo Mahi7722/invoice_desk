@@ -74,9 +74,9 @@ function healthLight() {
     test.disabled = false; test.textContent = "Test the AI reader";
   } }, "Test the AI reader");
   const fresh = h("button", { class: "linklike", type: "button", style: { marginTop: "14px", fontSize: "15px" }, onclick: async () => {
-    if (!confirm("Clear every past run from the dashboard? The records and the inbox stay as they are.")) return;
+    if (!confirm("Clear every past run and put the emailed invoices back as new? The company records stay as they are.")) return;
     try { await post("/api/runs/clear"); toggle(false); route(); } catch (e) { result.hidden = false; result.textContent = e.message; }
-  } }, "Start fresh: clear all past runs");
+  } }, "Start fresh: clear every past run");
   const row = (on, title, text, otherwise = "off") => h("li", {}, h("span", { class: `lamp ${on ? "on" : otherwise}` }), h("div", {}, title, h("div", { class: "soft" }, text)));
   const panel = h("div", { class: "panel", hidden: true }, h("h3", {}, "What's connected"), h("ul", {},
     row(state.ai_ready, "AI reader", state.ai_ready ? `${state.ai_model}, with backups if it's busy` : "Add GEMINI_API_KEY in Vercel, then deploy again"),

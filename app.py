@@ -91,7 +91,7 @@ def state():
 
 @app.get("/api/health")
 def health():
-    """Is everything connected? Add ?ai=1 to send the AI a one-word test, and ?inbox=1 to look in the mailbox."""
+    """Is everything connected? Add ?ai=1 to send the AI a one-word test, ?inbox=1 to look in the mailbox, and ?sheet=<link> to see if a Google Sheet can be read."""
     out = {"ai_key_found": bool(reader.api_key()), "models": reader.MODELS, "history": "database" if history.lasting else "temporary memory", "history_working": history.working(),
            "inbox": "connected" if inbox.connected() else "not connected", "records": Book.current(history).source.get("name")}
     if request.args.get("ai"):
@@ -101,6 +101,12 @@ def health():
         problem = inbox.sync(history, force=True)
         out["inbox_test"] = {"ok": inbox.connected() and not problem, "message": problem or ("The mailbox opened." if inbox.connected() else "Add INBOX_EMAIL and INBOX_PASSWORD in Vercel, then deploy again."),
                              "waiting": len(inbox.listing(history)["waiting"])}
+    if request.args.get("sheet"):
+        try:
+            tabs, name = importer.read_google_sheet(request.args["sheet"])
+            out["sheet_test"] = {"ok": True, "name": name, "tabs": [title for title, _ in tabs]}
+        except importer.ImportProblem as problem:
+            out["sheet_test"] = {"ok": False, "message": str(problem)}
     return jsonify(out)
 
 
@@ -333,8 +339,9 @@ def send_email(run_id):
 
 @app.post("/api/runs/clear")
 def clear_runs():
-    """Start fresh: forget every past run. The records and the inbox stay as they are."""
+    """Start fresh: forget every past run and put the emailed invoices back as new. The records stay as they are."""
     history.clear_runs()
+    inbox.reopen(history)
     return jsonify(ok=True)
 
 

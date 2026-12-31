@@ -101,6 +101,11 @@ def health():
         problem = inbox.sync(history, force=True)
         out["inbox_test"] = {"ok": inbox.connected() and not problem, "message": problem or ("The mailbox opened." if inbox.connected() else "Add INBOX_EMAIL and INBOX_PASSWORD in Vercel, then deploy again."),
                              "waiting": len(inbox.listing(history)["waiting"])}
+        if out["inbox_test"]["ok"]:
+            try:
+                out["inbox_test"]["mailbox"] = inbox.counts()
+            except inbox.InboxProblem as why:
+                out["inbox_test"]["mailbox"] = str(why)
     if request.args.get("sheet"):
         try:
             tabs, name = importer.read_google_sheet(request.args["sheet"])

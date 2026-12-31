@@ -133,6 +133,28 @@ def sync(history, force=False):
     return state["problem"]
 
 
+def counts():
+    """Only numbers: how many emails there are and how many carry a file. It shows why an email hasn't turned up."""
+    box, out = _open(), {}
+    try:
+        places = {"inbox": "INBOX"}
+        for line in box.list()[1] or []:
+            text = line.decode(errors="replace") if isinstance(line, bytes) else str(line)
+            for flag, label in (("\\Junk", "spam"), ("\\All", "all_mail")):
+                if flag in text:
+                    places[label] = text.rsplit(' "/" ', 1)[-1].strip()
+        for label, name in places.items():
+            answer, total = box.select(name, readonly=True)
+            if answer == "OK":
+                files = box.uid("SEARCH", None, "X-GM-RAW", '"has:attachment"')[1][0] or b""
+                out[label] = {"emails": int(total[0]), "with_a_file": len(files.split())}
+    except (imaplib.IMAP4.error, OSError, ValueError, TypeError) as why:
+        out["stopped"] = type(why).__name__
+    finally:
+        _close(box)
+    return out
+
+
 def _close(box):
     try:
         if box:

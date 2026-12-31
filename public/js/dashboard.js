@@ -37,10 +37,10 @@ export async function dashboard(root, start = "all") {
       waiting.length > 4 ? h("li", { class: "soft" }, `And ${count(waiting.length - 4)} more in the list below.`) : null)
     : h("p", { class: "soft", style: { marginTop: "10px" } }, "Nothing is waiting."));
 
-  const sets = { all: runs, approved: ok, review: waiting, rejected: no, owed, paid: settled };
+  const counting = waiting.filter((r) => r.issue === "not_received"), sets = { all: runs, approved: ok, review: waiting, counting, rejected: no, owed, paid: settled };
   let pick = sets[start] ? start : "all", words = "";
   const table = h("tbody");
-  const chips = [["all", "All"], ["review", "Needs review"], ["owed", "To pay"], ["paid", "Paid"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([id, label]) =>
+  const chips = [["all", "All"], ["review", "Needs review"], ["counting", "Waiting for the warehouse"], ["owed", "To pay"], ["paid", "Paid"], ["approved", "Approved"], ["rejected", "Rejected"]].map(([id, label]) =>
     h("button", { class: "chip", type: "button", "aria-pressed": String(id === pick), onclick: (e) => { pick = id; chips.forEach((c) => c.setAttribute("aria-pressed", String(c === e.currentTarget))); draw(); } }, `${label} ${count(sets[id].length)}`));
   const find = h("input", { class: "find", type: "search", placeholder: "Find a vendor or invoice number", "aria-label": "Find a vendor or invoice number", oninput: (e) => { words = e.target.value.trim().toLowerCase(); draw(); } });
   const draw = () => {

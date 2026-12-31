@@ -31,8 +31,8 @@ PATIENCE = 6          # Seconds to wait for one model before asking the next one
 TIME_LIMIT = 40       # Seconds before giving up on an upload.
 SAMPLE_TIME_LIMIT = 24  # Samples have a saved reading, so they can give up sooner.
 
-KEY_FIELDS = ["vendor_name", "vendor_gstin", "invoice_number", "invoice_date", "po_number", "service_period",
-              "lines", "total", "bank_account", "notes"]
+KEY_FIELDS = ["vendor_name", "vendor_gstin", "bill_to_gstin", "delivery_address", "invoice_number", "invoice_date", "po_number", "service_period",
+              "lines", "total", "bank_account", "irn", "signature", "notes"]
 
 PROMPT = """You are reading one supplier document for an accounts payable team. Copy what is printed. Do not guess.
 
@@ -42,6 +42,10 @@ Rules:
 - Dates as YYYY-MM-DD. Indian documents write the day first: 19/12/2026 is 19 December 2026.
 - Amounts as plain numbers, no commas or currency signs.
 - lines: one entry per item row. If there is no rate printed, unit_price is null.
+- vendor_gstin is the seller's GST number. bill_to_gstin is the buyer's. An invoice often shows both, so don't mix them up.
+- delivery_address: where the goods or the work were delivered, such as Ship to, Deliver to or Site. If there is no separate one, copy the buyer's address. Leave out the company name and GST number.
+- irn: the 64-character code of letters a to f and digits, printed near a QR code. Copy every character. Otherwise null.
+- signature: "signature" for a handwritten or digital signature, "stamp" for the seller's own rubber stamp or seal, "both", or "none". A line to sign on is not a signature. A stamp the buyer added, such as RECEIVED, doesn't count.
 - tax_included: true only when the printed prices already contain the tax and no tax is added at the end.
 - tax_rate: the total tax percentage. CGST 9% plus SGST 9% is 18.
 - tax_amount: the total tax added, or null if it is not printed.
@@ -58,7 +62,7 @@ SCHEMA = {
     "type": "object",
     "properties": {
         "document_type": {"type": "string", "enum": ["invoice", "credit_note", "quotation", "receipt", "statement", "delivery_note", "other"]},
-        "vendor_name": _text, "vendor_gstin": _text, "bill_to_name": _text,
+        "vendor_name": _text, "vendor_gstin": _text, "bill_to_name": _text, "bill_to_gstin": _text, "delivery_address": _text,
         "invoice_number": _text, "invoice_date": _text, "due_date": _text,
         "po_number": _text, "order_reference": _text, "service_period": _text,
         "currency": {"type": ["string", "null"], "description": "Three-letter code such as INR or USD"},
@@ -66,7 +70,8 @@ SCHEMA = {
             "description": {"type": "string"}, "quantity": _num, "unit": _text, "unit_price": _num, "amount": _num},
             "required": ["description", "quantity", "unit", "unit_price", "amount"]}},
         "subtotal": _num, "tax_amount": _num, "tax_rate": _num, "tax_included": {"type": "boolean"}, "total": _num,
-        "bank_name": _text, "bank_account": _text, "bank_ifsc": _text, "notes": _text,
+        "bank_name": _text, "bank_account": _text, "bank_ifsc": _text, "irn": _text,
+        "signature": {"type": "string", "enum": ["signature", "stamp", "both", "none"]}, "notes": _text,
         "legibility": {"type": "string", "enum": ["clear", "partly_unclear", "poor"]},
         "unsure_fields": {"type": "array", "items": {"type": "string"}},
         "regions": {"type": "array", "items": {"type": "object", "properties": {
@@ -74,9 +79,9 @@ SCHEMA = {
             "box": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}},
             "required": ["field", "page", "box"]}},
     },
-    "required": ["document_type", "vendor_name", "vendor_gstin", "bill_to_name", "invoice_number", "invoice_date", "due_date", "po_number",
+    "required": ["document_type", "vendor_name", "vendor_gstin", "bill_to_name", "bill_to_gstin", "delivery_address", "invoice_number", "invoice_date", "due_date", "po_number",
                  "order_reference", "service_period", "currency", "lines", "subtotal", "tax_amount", "tax_rate", "tax_included", "total",
-                 "bank_name", "bank_account", "bank_ifsc", "notes", "legibility", "unsure_fields", "regions"],
+                 "bank_name", "bank_account", "bank_ifsc", "irn", "signature", "notes", "legibility", "unsure_fields", "regions"],
 }
 
 
@@ -250,7 +255,7 @@ def tidy(raw):
     def rows(value):
         return value if isinstance(value, list) else []
 
-    fields = {k: text(raw.get(k)) for k in ("vendor_name", "vendor_gstin", "bill_to_name", "invoice_number", "po_number",
+    fields = {k: text(raw.get(k)) for k in ("vendor_name", "vendor_gstin", "bill_to_name", "bill_to_gstin", "delivery_address", "invoice_number", "po_number",
                                             "order_reference", "service_period", "bank_name", "bank_ifsc", "notes")}
     fields["document_type"] = text(raw.get("document_type")) or "invoice"
     fields["currency"] = (text(raw.get("currency")) or "INR").upper().replace("RS", "INR").replace("₹", "INR")[:3]
@@ -263,8 +268,10 @@ def tidy(raw):
         fields["tax_rate"] = None
     fields["tax_included"] = bool(raw.get("tax_included"))
     fields["bank_account"] = digits(raw.get("bank_account")) or None
-    if fields["vendor_gstin"]:
-        fields["vendor_gstin"] = re.sub(r"[^A-Z0-9]", "", fields["vendor_gstin"].upper().replace("GSTIN", "")) or None
+    for k in ("vendor_gstin", "bill_to_gstin"):
+        fields[k] = re.sub(r"[^A-Z0-9]", "", (fields[k] or "").upper().replace("GSTIN", "")) or None
+    fields["irn"] = re.sub(r"[^0-9a-f]", "", str(raw.get("irn") or "").lower().replace("irn", ""))[:80] or None
+    fields["signature"] = raw.get("signature") if raw.get("signature") in ("signature", "stamp", "both", "none") else None
     if fields["bank_ifsc"]:
         fields["bank_ifsc"] = re.sub(r"[^A-Z0-9]", "", fields["bank_ifsc"].upper().replace("IFSC", "")) or None
     fields["lines"] = []
@@ -287,6 +294,17 @@ def tidy(raw):
     return fields
 
 
+def printed_irn(data):
+    """The IRN straight from the text inside a PDF. 64 characters are easy to misread, so exact text beats the AI."""
+    try:
+        from pypdf import PdfReader
+        text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages[:3])
+    except Exception:
+        return None  # A picture, or an odd PDF. The AI's copy is used instead.
+    hit = re.search(r"(?<![0-9A-Za-z])(?:[0-9a-fA-F]\s{0,2}){63}[0-9a-fA-F](?![0-9A-Za-z])", text[:60_000])
+    return re.sub(r"\s", "", hit.group(0)).lower() if hit else None
+
+
 def read_invoice(data, info, sample_id, history, models=None):
     """Read one file. Returns the fields and a short note on how they were read."""
     mark = fingerprint(data)
@@ -295,6 +313,8 @@ def read_invoice(data, info, sample_id, history, models=None):
         parts = [{"inline_data": {"mime_type": info["mime"], "data": base64.b64encode(data).decode()}}]
         raw, model, skipped = ask_gemini(parts, PROMPT, SCHEMA, models, SAMPLE_TIME_LIMIT if sample_id else TIME_LIMIT)
         fields = tidy(raw)
+        if not info["is_picture"]:
+            fields["irn"] = printed_irn(data) or fields["irn"]
         history.remember_reading(mark, fields)
         return fields, {"how": "live", "reader": model_label(model), "seconds": round(time.time() - started, 1), "note": "; ".join(skipped) or None}
     except ReaderUnavailable as problem:

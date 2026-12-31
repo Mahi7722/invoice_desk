@@ -10,6 +10,8 @@ MAX_AGE_DAYS = 180            # Older invoices go to a person.
 PO_MATCH_MIN = 0.75           # How sure we must be before suggesting an order.
 PO_MATCH_LEAD = 0.15          # How far ahead of the second-best order the suggestion must be.
 SAME_BILL_WINDOW_DAYS = 45    # Same vendor, order and amount inside this window looks like a repeat.
+SCAN_SLIP = 2                 # On a photo, up to 2 wrong characters in a GST number count as a reading slip.
+SCAN_SLIP_IRN = 6             # An IRN has 64 characters, so allow a few more.
 
 PLAIN_RULES = [
     {"name": "Price tolerance", "value": "2%",
@@ -18,6 +20,16 @@ PLAIN_RULES = [
      "why": "We add up every invoice on an order, so several small bills can't quietly go past it."},
     {"name": "Bank account", "value": "Must match our records",
      "why": "A changed account needs a phone call to the number we already have, never the one on the invoice."},
+    {"name": "Goods received", "value": "Pay only for what arrived",
+     "why": "The warehouse counts every delivery. Broken or missing goods aren't paid for, and Finance can't change the count."},
+    {"name": "GST numbers", "value": "Vendor's and ours must match",
+     "why": "A wrong number can mean a fake invoice, and it stops us claiming the tax back."},
+    {"name": "Delivery address", "value": "Must be our plant",
+     "why": "Goods sent somewhere else shouldn't be on our bill."},
+    {"name": "IRN", "value": "Needed above ₹5 crore turnover",
+     "why": "The app works the code out itself and compares. Smaller vendors need a signature or a stamp instead."},
+    {"name": "Order date", "value": "Before the invoice",
+     "why": "An invoice dated before its order often means the order was written afterwards to cover it."},
     {"name": "Repeat invoices", "value": "Rejected",
      "why": "Same vendor and amount, with a matching or similar number or the same service month."},
     {"name": "Credit notes", "value": "Never paid",

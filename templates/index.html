@@ -10,15 +10,17 @@
 <link rel="preload" href="/fonts/bitter-650.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="/app.css">
 </head>
-<body>
+<body class="outside">
 <header class="bar"><div class="wrap">
   <a class="brand" href="#/">Invoice Desk</a>
-  <nav aria-label="Main">
+  <nav aria-label="Main" class="for-finance">
     <a href="#/" data-tab="home">Today</a>
     <a href="#/dashboard" data-tab="dashboard">Dashboard</a>
     <a href="#/records" data-tab="records">Records</a>
   </nav>
+  <nav aria-label="Main" class="for-warehouse"><a href="#/" aria-current="page">Deliveries</a></nav>
   <div class="health" id="health"></div>
+  <div class="signed-in" id="who"></div>
 </div></header>
 <main id="view"></main>
 <noscript><p class="wrap">Invoice Desk needs JavaScript. Turn it on and reload the page.</p></noscript>

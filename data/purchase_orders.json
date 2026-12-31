@@ -1,6 +1,6 @@
 [
   {
-    "id": "PO-7001", "vendor_id": "V-101", "raised": "2026-11-24", "status": "open",
+    "id": "PO-7001", "vendor_id": "V-101", "raised": "2026-11-24", "status": "open", "kind": "goods",
     "title": "Cartons and labels for January packing",
     "lines": [
       { "item": "5-ply corrugated carton, 12 x 10 x 8 in", "quantity": 4000, "unit": "pcs", "unit_price": 42.0 },
@@ -8,14 +8,14 @@
     ]
   },
   {
-    "id": "PO-7002", "vendor_id": "V-102", "raised": "2026-10-01", "status": "open",
+    "id": "PO-7002", "vendor_id": "V-102", "raised": "2026-10-01", "status": "open", "kind": "service",
     "title": "Refrigerated trips, October to December",
     "lines": [
       { "item": "Refrigerated truck, Pune to Goa, per trip", "quantity": 12, "unit": "trips", "unit_price": 38000.0 }
     ]
   },
   {
-    "id": "PO-7003", "vendor_id": "V-103", "raised": "2026-12-02", "status": "open",
+    "id": "PO-7003", "vendor_id": "V-103", "raised": "2026-12-02", "status": "open", "kind": "goods",
     "title": "Spare parts for packing line 2",
     "lines": [
       { "item": "Conveyor motor, 2 HP", "quantity": 2, "unit": "nos", "unit_price": 64500.0 },
@@ -23,31 +23,38 @@
     ]
   },
   {
-    "id": "PO-7004", "vendor_id": "V-104", "raised": "2026-09-28", "status": "open",
+    "id": "PO-7004", "vendor_id": "V-104", "raised": "2026-09-28", "status": "open", "kind": "service",
     "title": "Monthly deep cleaning, October to March",
     "lines": [
       { "item": "Monthly deep cleaning, Chakan plant", "quantity": 6, "unit": "months", "unit_price": 48000.0 }
     ]
   },
   {
-    "id": "PO-7005", "vendor_id": "V-105", "raised": "2026-11-26", "status": "open",
+    "id": "PO-7005", "vendor_id": "V-105", "raised": "2026-11-26", "status": "open", "kind": "goods",
     "title": "Festive carton sleeves",
     "lines": [
       { "item": "Festive carton sleeve, 4-colour print", "quantity": 10000, "unit": "pcs", "unit_price": 6.5 }
     ]
   },
   {
-    "id": "PO-7006", "vendor_id": "V-105", "raised": "2026-11-26", "status": "open",
+    "id": "PO-7006", "vendor_id": "V-105", "raised": "2026-11-26", "status": "open", "kind": "goods",
     "title": "Regular carton sleeves",
     "lines": [
       { "item": "Regular carton sleeve, 2-colour print", "quantity": 10000, "unit": "pcs", "unit_price": 5.9 }
     ]
   },
   {
-    "id": "PO-6988", "vendor_id": "V-101", "raised": "2026-10-19", "status": "closed",
+    "id": "PO-6988", "vendor_id": "V-101", "raised": "2026-10-19", "status": "closed", "kind": "goods",
     "title": "Cartons for November packing",
     "lines": [
       { "item": "5-ply corrugated carton, 12 x 10 x 8 in", "quantity": 3000, "unit": "pcs", "unit_price": 41.5 }
+    ]
+  },
+  {
+    "id": "PO-7007", "vendor_id": "V-107", "raised": "2026-12-04", "status": "open", "kind": "goods",
+    "title": "Glass jars for the pickle line",
+    "lines": [
+      { "item": "Glass jar with lid, 350 ml", "quantity": 5000, "unit": "pcs", "unit_price": 18.5 }
     ]
   }
 ]

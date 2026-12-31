@@ -1,4 +1,4 @@
-"""Stages 2 to 5: the checks. Plain rules, no AI, so the same invoice always gets the same answer.
+"""Stages 2 to 6: the checks. Plain rules, no AI, so the same invoice always gets the same answer.
 
 Each check returns one of four results:
   pass    it is fine
@@ -11,7 +11,8 @@ from datetime import date, timedelta
 
 from . import rules
 from .records import COMPANY, billed_on, order_quantity, order_value
-from .text import (close_numbers, digits, inr, item_match, last4, name_match, nice_date, number, squash, to_date)
+from .text import (close_numbers, digits, gstin_ok, inr, irn_for, item_match, last4, name_match, nice_date, number, same_place, squash, to_date, unlike)
+from .warehouse import counted, is_service
 
 RANK = {"pass": 0, "note": 1, "review": 2, "fail": 3}
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -51,24 +52,68 @@ def work_out_net(f):
     return lines or f["total"]
 
 
+def slip(ctx, a, b, allowed=rules.SCAN_SLIP):
+    """On a photo, a character or two can be misread. In a real PDF it can't, so there every character counts."""
+    return ctx.get("is_picture") and unlike(a, b) is not None and unlike(a, b) <= allowed
+
+
+def check_date(f):
+    when, today = to_date(f["invoice_date"]), date.today()
+    if not when:
+        return check("missing", "Invoice date", "review", "There's no invoice date on it.", None)
+    if when > today + timedelta(days=1):
+        return check("future_date", "Invoice date", "review", f"It's dated {nice_date(when)}, which is in the future.", "invoice_date")
+    if (today - when).days > rules.MAX_AGE_DAYS:
+        return check("too_old", "Invoice date", "review", f"It's dated {nice_date(when)}, more than {rules.MAX_AGE_DAYS} days ago. Old invoices are often repeats.", "invoice_date")
+    return check("too_old", "Invoice date", "pass", f"It's dated {nice_date(when)}, so it's recent.", "invoice_date")
+
+
+def check_buyer(ctx):
+    """Is it really our bill? Our name, our GST number and our address."""
+    f, checks = ctx["fields"], []
+    to, gstin, place = f.get("bill_to_name"), f.get("bill_to_gstin"), f.get("delivery_address")
+    if not to:
+        checks.append(check("wrong_company", "Our name", "note", "It doesn't say who it's for."))
+    elif name_match(to, COMPANY["name"]) < 0.6:
+        checks.append(check("wrong_company", "Our name", "review", f"It's addressed to {to}, not {COMPANY['short_name']}.", None, to, COMPANY["name"]))
+    else:
+        checks.append(check("wrong_company", "Our name", "pass", f"It's addressed to {COMPANY['short_name']}."))
+
+    if not gstin:
+        checks.append(check("our_gstin", "Our GST number", "review", "Our GST number isn't on it. Without it we can't claim the tax back.", None, "Not on the invoice", COMPANY["gstin"]))
+    elif gstin == COMPANY["gstin"]:
+        checks.append(check("our_gstin", "Our GST number", "pass", f"{gstin} is ours.", "bill_to_gstin"))
+    elif slip(ctx, gstin, COMPANY["gstin"]):
+        checks.append(check("our_gstin", "Our GST number", "note", "It's ours, apart from a character that's hard to read on this scan.", "bill_to_gstin"))
+    else:
+        checks.append(check("our_gstin", "Our GST number", "review", "The buyer's GST number on it isn't ours, so we couldn't claim the tax back.", "bill_to_gstin", gstin, COMPANY["gstin"]))
+
+    if not place:
+        checks.append(check("delivery_address", "Delivery address", "note", "No delivery address is printed."))
+    elif same_place(place, COMPANY["address"]):
+        checks.append(check("delivery_address", "Delivery address", "pass", f"It went to our plant: {COMPANY['address']}.", "delivery_address"))
+    else:
+        checks.append(check("delivery_address", "Delivery address", "review", "It was delivered to an address that isn't ours.", "delivery_address", place, COMPANY["address"]))
+    return checks
+
+
 def check_invoice(ctx):
     f, checks = ctx["fields"], []
-    names = {"vendor_name": "the vendor's name", "invoice_number": "an invoice number", "invoice_date": "a date", "total": "a total"}
-    missing = [names[k] for k in names if not f[k]]
-    if missing:
-        checks.append(check("missing", "Key details", "review", f"The invoice has no {join_words(m.replace('an ', '').replace('a ', '') for m in missing)}. We can't pay without it.",
-                            found="Missing " + join_words(m.replace("an ", "").replace("a ", "") for m in missing), expected="Vendor, number, date and total"))
-    else:
-        checks.append(check("missing", "Key details", "pass", "Vendor, invoice number, date and total are all there.", "invoice_number"))
-
-    to = f["bill_to_name"]
-    if to and name_match(to, COMPANY["name"]) < 0.6:
-        checks.append(check("wrong_company", "Addressed to us", "review", f"It's addressed to {to}, not {COMPANY['short_name']}.", None, to, COMPANY["name"]))
-    elif to:
-        checks.append(check("wrong_company", "Addressed to us", "pass", f"It's addressed to {COMPANY['short_name']}."))
+    wanted = (("invoice_number", "Invoice number", "invoice number"), ("invoice_date", "Invoice date", "date"), ("vendor_name", "Vendor name", "vendor name"), ("total", "Total", "total"))
+    ctx["missing"] = [word for key, _, word in wanted if not f[key]]
+    for key, label, word in wanted:
+        if key == "invoice_date":
+            checks.append(check_date(f))
+        elif f[key]:
+            checks.append(check(key, label, "pass", f"It asks for {inr(f['total'])}." if key == "total" else f"{f[key]}.", key))
+        else:
+            checks.append(check("missing", label, "review", f"There's no {word} on it."))
+    checks += check_buyer(ctx)
 
     if f["currency"] != COMPANY["currency"]:
         checks.append(check("currency", "Currency", "review", f"The invoice is in {f['currency']}, but our orders are in {COMPANY['currency']}.", "total", f["currency"], COMPANY["currency"]))
+    else:
+        checks.append(check("currency", "Currency", "pass", "It's in rupees, like our orders."))
 
     # Does each row multiply out, and do the rows add up?
     wrong = [l for l in f["lines"] if l["quantity"] and l["unit_price"] and l["amount"] and abs(l["quantity"] * l["unit_price"] - l["amount"]) > rules.ROUNDING]
@@ -96,19 +141,16 @@ def check_invoice(ctx):
             extra = f" plus {inr(total - net)} tax" if total - net > 1 else ""
             checks.append(check("sums", "Sums", "pass", f"Every row multiplies out, and {inr(net)}{extra} makes {inr(total)}.", "total"))
 
-    when, today = to_date(f["invoice_date"]), date.today()
-    if when:
-        if when > today + timedelta(days=1):
-            checks.append(check("future_date", "Date", "review", f"It's dated {nice_date(when)}, which is in the future.", "invoice_date"))
-        elif (today - when).days > rules.MAX_AGE_DAYS:
-            checks.append(check("too_old", "Date", "review", f"It's dated {nice_date(when)}, more than {rules.MAX_AGE_DAYS} days ago. Old invoices are often repeats.", "invoice_date"))
-        else:
-            checks.append(check("too_old", "Date", "pass", f"It's dated {nice_date(when)}, so it's recent.", "invoice_date"))
-
     if f["legibility"] == "poor":
-        checks.append(check("hard_to_read", "Legibility", "review", "The picture is hard to read, so the numbers need a second look.", None))
+        checks.append(check("hard_to_read", "Easy to read", "review", "The picture is hard to read, so the numbers need a second look.", None))
     elif f["unsure_fields"]:
-        checks.append(check("hard_to_read", "Legibility", "note", "The AI wasn't fully sure about: " + ", ".join(x.replace("_", " ") for x in f["unsure_fields"][:4]) + ".", f["unsure_fields"][0]))
+        checks.append(check("hard_to_read", "Easy to read", "note", "The AI wasn't fully sure about: " + ", ".join(x.replace("_", " ") for x in f["unsure_fields"][:4]) + ".", f["unsure_fields"][0]))
+    else:
+        checks.append(check("hard_to_read", "Easy to read", "pass", "Every detail was clear."))
+    if f["notes"] and AI_WORDS.search(f["notes"]):
+        checks.append(check("ai_text", "Hidden instructions", "review", "The document contains text aimed at an AI system. It had no effect, because the AI only reads and fixed rules decide.", "notes"))
+    else:
+        checks.append(check("ai_text", "Hidden instructions", "pass", "No text that tries to steer an AI."))
 
     bad = [c for c in checks if c["result"] == "review"]
     summary = bad[0]["text"] if bad else ("All details are there. Tax was inside the price, so we took it out." if f["tax_included"] else "All details are there and the sums add up.")
@@ -130,22 +172,68 @@ def find_vendor(f, vendors):
     return best if best and name_match(best["name"], f["vendor_name"]) >= 0.82 else None
 
 
+def check_vendor_gstin(ctx, v):
+    f, label = ctx["fields"], "GST number"
+    printed, ours = f["vendor_gstin"], (v or {}).get("gstin")
+    if not printed:
+        return check("tax_number", label, "review" if ours else "note", "The vendor's GST number isn't on it. A tax invoice has to show it.", None, "Not on the invoice", ours or "None")
+    if printed == ours:
+        return check("tax_number", label, "pass", f"{printed} is the one on file.", "vendor_gstin")
+    real = "" if gstin_ok(printed) else " It isn't a valid GST number either, because its last character doesn't fit the rest."
+    if not ours:
+        return check("tax_number", label, "review" if real else "note", f"We have no GST number on file for {v['name'] if v else 'this vendor'} to compare it with.{real}", "vendor_gstin")
+    if slip(ctx, printed, ours):
+        return check("tax_number", label, "note", "It matches our records, apart from a character that's hard to read on this scan.", "vendor_gstin")
+    return check("tax_number", label, "review", f"The GST number on it isn't the one we have for {v['name']}.{real}", "vendor_gstin", printed, ours)
+
+
+def check_irn(ctx, v):
+    """Large vendors must register every invoice with the government and print the code they get, the IRN.
+    The code is worked out from the vendor's GST number, the year and the invoice number, so we can check it ourselves."""
+    f = ctx["fields"]
+    irn, when, gstin = f.get("irn"), to_date(f["invoice_date"]), (v or {}).get("gstin") or f["vendor_gstin"]
+    if irn:
+        if not (when and gstin and f["invoice_number"]):
+            return check("irn_wrong", "IRN", "note", "There's an IRN, but the invoice is missing details we need to check it.", "irn")
+        right = irn_for(gstin, when, f["invoice_number"])
+        if irn == right:
+            return check("irn_wrong", "IRN", "pass", "We worked the code out ourselves, and it's the right one for this invoice number.", "irn")
+        for e in ctx["ledger"]:
+            if v and e["vendor_id"] == v["id"] and irn_for(gstin, to_date(e["invoice_date"]) or when, e["invoice_number"]) == irn:
+                ctx["irn_of"] = e["invoice_number"]
+                return check("irn_wrong", "IRN", "fail", f"This IRN was issued for {e['invoice_number']}, not {f['invoice_number']}. The number was changed after the invoice was registered.", "irn",
+                             f"Code of {e['invoice_number']}", f"Code of {f['invoice_number']}", ("The code printed", "The code it should have"))
+        if slip(ctx, irn, right, rules.SCAN_SLIP_IRN):
+            return check("irn_wrong", "IRN", "note", "It's the right code, apart from a few characters that are hard to read on this scan.", "irn")
+        if len(irn) != 64:
+            return check("irn_wrong", "IRN", "review", f"An IRN has 64 characters, but this one has {len(irn)}.", "irn")
+        return check("irn_wrong", "IRN", "review", "The IRN doesn't belong to this invoice. We worked the code out ourselves and got a different one.", "irn",
+                     f"Starts {irn[:10]}", f"Starts {right[:10]}", ("On the invoice", "It should be"))
+    if v and v.get("e_invoice"):
+        return check("irn_missing", "IRN", "review", f"There's no IRN on it. {v['name']} is over the ₹5 crore limit, so every invoice needs one.")
+    signed = {"signature": "It's signed", "stamp": "It has the vendor's stamp", "both": "It's signed and stamped"}.get(f.get("signature"))
+    if signed:
+        return check("not_signed", "Signature or stamp", "pass", f"{signed}. " + ("This vendor is below the ₹5 crore limit, so it needs no IRN." if v and v.get("e_invoice") is False else "There's no IRN, so that's what we go by."), "signature")
+    if f.get("signature") is None:
+        return check("not_signed", "Signature or stamp", "note", "We couldn't tell whether it's signed.")
+    return check("not_signed", "IRN or signature", "review", "There's no IRN, signature or stamp on it, so nothing shows that the vendor really issued it.")
+
+
 def check_vendor(ctx):
     f, checks = ctx["fields"], []
     v = ctx["vendor"] = find_vendor(f, ctx["book"].vendors)
     if not v:
         text = f"{f['vendor_name'] or 'This vendor'} isn't in our vendor list, so we can't pay them yet."
         checks.append(check("vendor_unknown", "Approved vendor", "review", text, "vendor_name", f["vendor_name"], "A vendor on our list"))
+    elif f["vendor_name"] and name_match(v["name"], f["vendor_name"]) < 0.45:
+        checks.append(check("vendor_unknown", "Approved vendor", "review", f"The GST number belongs to {v['name']}, but the invoice is from {f['vendor_name']}.", "vendor_name", f["vendor_name"], v["name"]))
     elif v["status"] == "blocked":
         checks.append(check("vendor_blocked", "Approved vendor", "fail", f"{v['name']} is blocked. {v.get('blocked_reason') or 'Our records don\'t say why'}.", "vendor_name"))
     else:
         checks.append(check("vendor_unknown", "Approved vendor", "pass", f"{v['name']} has been an approved vendor since {to_date(v['since']).year}." if to_date(v.get("since")) else f"{v['name']} is an approved vendor.", "vendor_name"))
 
-    if v and f["vendor_gstin"] and v.get("gstin"):
-        same = v["gstin"] == f["vendor_gstin"]
-        checks.append(check("tax_number", "Tax number", "pass" if same else "note",
-                            "The tax number (GSTIN) matches our records." if same else "The name matches, but the tax number (GSTIN) is slightly different from ours. On a scan this is usually a reading slip.",
-                            "vendor_gstin", f["vendor_gstin"], v["gstin"]))
+    checks.append(check_vendor_gstin(ctx, v))
+    checks.append(check_irn(ctx, v))
 
     account = digits(f["bank_account"])
     ours = digits((v.get("bank") or {}).get("account")) if v else ""
@@ -162,14 +250,12 @@ def check_vendor(ctx):
                                 "bank_account", f"{f['bank_name'] or 'Account'}, {last4(account)}", f"{v['bank'].get('name') or 'Account'}, {last4(ours)}"))
     elif v:
         checks.append(check("bank_account", "Bank account", "pass", f"No account is printed, so we'd use the one on file, {last4(ours)}."))
-    if f["notes"] and AI_WORDS.search(f["notes"]):
-        checks.append(check("ai_text", "Hidden instructions", "review", "The document contains text aimed at an AI system. It had no effect, because the AI only reads and fixed rules decide.", "notes"))
 
     bad = [c for c in checks if c["result"] in ("review", "fail")]
     if bad and bad[0]["id"] == "bank_account":
         summary = f"{v['name']} is approved, but the bank account isn't the one on file." if ours else f"{v['name']} is approved, but we have no bank account on file."
     else:
-        summary = bad[0]["text"] if bad else f"{v['name']} is approved, and the payment details match."
+        summary = bad[0]["text"] if bad else f"{v['name']} is approved, and the GST number and bank account match."
     return stage("vendor", "Check the vendor", summary, checks)
 
 
@@ -185,6 +271,16 @@ def score_order(order, ctx):
     wanted = {line["quantity"] for line in order["lines"]}
     quantity = 1.0 if any(l["quantity"] in wanted for l in f["lines"]) else 0.0
     return round(0.5 * items + 0.35 * amount + 0.15 * quantity, 3)
+
+
+def check_order_date(f, order):
+    placed, when = to_date(order.get("raised")), to_date(f["invoice_date"])
+    if not placed or not when:
+        return check("before_order", "Order date", "note", f"Our records don't say when {order['id']} was placed." if not placed else "There's no invoice date to compare with the order.")
+    if when < placed:
+        return check("before_order", "Order date", "review", f"The invoice is dated {nice_date(when)}, but {order['id']} was only placed on {nice_date(placed)}. Work billed before it was ordered needs an explanation.", "invoice_date", nice_date(when), nice_date(placed), ("Invoice dated", "Order placed"))
+    gap = (when - placed).days
+    return check("before_order", "Order date", "pass", f"The order was placed on {nice_date(placed)}, " + ("the same day as the invoice." if not gap else f"{gap} day{'s' if gap > 1 else ''} before the invoice."), "invoice_date")
 
 
 def find_order(ctx):
@@ -203,7 +299,11 @@ def find_order(ctx):
         if hit:
             ctx["order"] = hit
             checks.append(check("order_found", "Order number", "pass", f"The invoice quotes {hit['id']}: {hit['title']}, worth {inr(order_value(hit))} before tax.", "po_number"))
-            return stage("order", title, f"It quotes {hit['id']}, {hit['title'][0].lower() + hit['title'][1:]}.", checks)
+            checks.append(check("order_vendor", "Same vendor", "pass" if v else "note", f"{hit['id']} was placed with {v['name']}." if v else "We don't know this vendor, so we can't compare it with the order."))
+            checks.append(check("order_open", "Order still open", "pass", f"{hit['id']} is still open."))
+            checks.append(check_order_date(f, hit))
+            bad = [c for c in checks if c["result"] == "review"]
+            return stage("order", title, bad[0]["text"] if bad else f"It quotes {hit['id']}, {hit['title'][0].lower() + hit['title'][1:]}.", checks)
         checks.append(check("order_wrong", "Order number", "note", f"The invoice quotes {printed}, but we have no such order.", "po_number"))
     else:
         checks.append(check("order_wrong", "Order number", "note", "No order number is printed" + (f", only \"{f['order_reference']}\"." if f["order_reference"] else "."), "lines"))
@@ -221,11 +321,13 @@ def find_order(ctx):
     if chosen:
         ctx["order"] = ctx["book"].order(best["order"])
         checks.append(check("order_confirm", "Likely order", "pass", f"A person confirmed it belongs to {best['order']}.", "lines"))
+        checks.append(check_order_date(f, ctx["order"]))
         return stage("order", title, f"A person confirmed {best['order']}.", checks, candidates=ranked)
     if sure:
         ctx["order"] = ctx["book"].order(best["order"])
         checks.append(check("order_confirm", "Likely order", "review", f"The items, quantity and amount point to {best['order']}, {best['title'].lower()} ({round(best['score'] * 100)}% match). Without an order number, a person always confirms.", "lines",
                             "No order number", f"{best['order']} ({round(best['score'] * 100)}% match)", ("On the invoice", "Best match")))
+        checks.append(check_order_date(f, ctx["order"]))
         return stage("order", title, f"No order number, but it looks like {best['order']}.", checks, candidates=ranked)
     checks.append(check("order_missing", "Likely order", "review", "None of this vendor's open orders is a clear match.", "lines"))
     return stage("order", title, "No order number, and no clear match among the open orders.", checks, candidates=ranked)
@@ -295,7 +397,7 @@ def compare_with_paid(ctx):
 
 def compare_prices(ctx):
     f, order, checks = ctx["fields"], ctx["order"], []
-    seen, worst = {}, None
+    seen, prices, worst = {}, {}, None
     for line in f["lines"]:
         best = max(order["lines"], key=lambda o: item_match(o["item"], line["description"]))
         if item_match(best["item"], line["description"]) < 0.5:
@@ -309,9 +411,12 @@ def compare_prices(ctx):
         if price is None and line["quantity"] and ctx["net"] and len(f["lines"]) == 1:
             price = ctx["net"] / line["quantity"]
         if price:
+            prices[best["item"]] = price
             change = (price - best["unit_price"]) / best["unit_price"]
             if worst is None or change > worst[0]:
                 worst = (change, best, price)
+    if seen and not checks:
+        checks.append(check("not_ordered", "Items", "pass", "Everything billed is on the order." if len(order["lines"]) > 1 else f"It's what we ordered: {order['lines'][0]['item']}.", "lines"))
     if worst:
         change, line, price = worst
         if change > rules.PRICE_TOLERANCE + 1e-9:
@@ -321,6 +426,7 @@ def compare_prices(ctx):
         else:
             checks.append(check("price", "Prices", "pass", "Prices are the same as on the order.", "lines"))
     ctx["quantity"] = sum(seen.values()) if seen else None
+    ctx["billed"], ctx["prices"] = seen, prices
     return checks
 
 
@@ -371,6 +477,8 @@ def compare(ctx):
         checks.append(check("no_order", "Order total", "note", "There's no confirmed order to compare prices with."))
     if ctx["fields"]["total"] and ctx["fields"]["total"] > rules.AUTO_APPROVE_LIMIT:
         checks.append(check("high_value", "Approval limit", "review", f"{inr(ctx['fields']['total'])} is above {inr(rules.AUTO_APPROVE_LIMIT)}, so a person has to sign.", "total"))
+    elif ctx["fields"]["total"]:
+        checks.append(check("high_value", "Approval limit", "pass", f"It's under {inr(rules.AUTO_APPROVE_LIMIT)}, so it doesn't need a signature.", "total"))
     ctx["usage"], ctx["repeat"] = usage, repeat
 
     ids = {c["id"]: c for c in checks if c["result"] in ("review", "fail")}
@@ -384,4 +492,63 @@ def compare(ctx):
         summary = "Not a repeat, and the prices and total fit the order."
     else:
         summary = "Not a repeat. There's no order to compare it with."
-    return stage("compare", "Compare", summary, checks, usage=usage, repeat=repeat)
+    return stage("compare", "Compare with the order", summary, checks, usage=usage, repeat=repeat)
+
+
+# ---- Stage 6 ------------------------------------------------------------------------------------------
+def billed_before(order, item, ledger):
+    """How many of one item earlier invoices on this order already billed."""
+    total = 0
+    for e in billed_on(order["id"], ledger):
+        if e.get("lines"):
+            total += sum(line["quantity"] or 0 for line in e["lines"] if line["item"] == item)
+        elif len(order["lines"]) == 1:
+            total += e.get("quantity") or 0
+    return total
+
+
+def check_delivery(ctx):
+    """The three-way match: what we ordered, what the warehouse counted, and what the invoice bills."""
+    order, title = ctx["order"], "Check the delivery"
+    if not order:
+        return stage("delivery", title, "There's no confirmed order, so there's no delivery to look up.", [check("no_delivery", "Warehouse count", "note", "There's no confirmed order to look up.")])
+    if is_service(order):
+        text = f"{order['id']} is for a service, so there's nothing for the warehouse to count."
+        return stage("delivery", title, text, [check("no_delivery", "Warehouse count", "note", text)])
+    items, mine = counted(order, ctx["receipts"])
+    if not mine:
+        text = f"The warehouse hasn't counted anything for {order['id']} yet."
+        return stage("delivery", title, text, [check("not_received", "Warehouse count", "review", text)], delivery={"rows": [], "receipts": [], "order": order["id"]})
+
+    rows = []
+    for line in order["lines"]:
+        billed = (ctx.get("billed") or {}).get(line["item"])
+        if billed == 0 or not ctx.get("billed"):  # It doesn't say how many, or its rows can't be read. So expect the whole order.
+            billed = line["quantity"]
+        if ctx["resolved"].get("over_order") == "part" and len(order["lines"]) == 1:  # A person already cut it back to what the order allows.
+            billed = min(billed, (ctx.get("usage") or {}).get("left_units") or billed)
+        got, before = items[line["item"]], billed_before(order, line["item"], ctx["ledger"])
+        free = max(0, got["good"] - before)
+        rows.append({"item": line["item"], "unit": line["unit"], "ordered": line["quantity"], **got, "before": before, "billed": billed or 0, "pay": min(billed or 0, free)})
+    last = mine[-1]
+    checks = [check("counted", "Warehouse count", "pass", f"{last['by']} counted it on {nice_date(last['date'])}, receipt {last['id']}." if len(mine) == 1 else f"Counted {len(mine)} times. The last was {last['id']} on {nice_date(last['date'])}, by {last['by']}.")]
+    billed = [r for r in rows if r["billed"]]
+    lacking = [r for r in billed if r["arrived"] < r["ordered"]]
+    checks.append(check("all_arrived", "Everything arrived", "note" if lacking else "pass",
+                        "; ".join(f"{number(r['arrived'])} of {plural(r['ordered'], r['unit'])} arrived" for r in (lacking or billed)) + "."))
+    broken = [r for r in billed if r["damaged"]]
+    checks.append(check("condition", "Good condition", "note" if broken else "pass", "; ".join(f"{plural(r['damaged'], r['unit'])} arrived damaged" for r in broken) + "." if broken else "Nothing arrived damaged."))
+    short = [r for r in billed if r["pay"] < r["billed"] - 1e-9]
+    if short:
+        r = short[0]
+        why = [f"{number(r['ordered'] - r['arrived'])} didn't arrive"] if r["arrived"] < r["ordered"] else []
+        why += [f"{number(r['damaged'])} were damaged"] if r["damaged"] else []
+        why += [f"{number(r['before'])} were billed before"] if r["before"] else []
+        text = f"It bills {plural(r['billed'], r['unit'])} of {r['item']}, but only {number(r['pay'])} are fit to pay for" + (f": {join_words(why)}." if why else ".") + (f" {len(short) - 1} more item{'s' if len(short) > 2 else ''} came up short." if len(short) > 1 else "")
+        checks.append(check("short_delivery", "Billed for what arrived", "review", text, "lines", plural(r["billed"], r["unit"]), plural(r["pay"], r["unit"]), ("Billed", "Arrived in good condition")))
+        summary = f"Only {number(r['pay'])} of the {plural(r['billed'], r['unit'])} it bills arrived in good condition."
+    else:
+        checks.append(check("short_delivery", "Billed for what arrived", "pass", "It bills no more than what arrived in good condition.", "lines"))
+        summary = "The warehouse counted it, and everything billed arrived in good condition."
+    ctx["delivery"] = rows
+    return stage("delivery", title, summary, checks, delivery={"rows": rows, "receipts": [{k: r[k] for k in ("id", "date", "by", "note")} for r in mine], "order": order["id"]})

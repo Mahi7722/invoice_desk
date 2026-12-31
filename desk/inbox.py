@@ -177,7 +177,8 @@ def public(item):
 def listing(history):
     items = sorted(history.items("mail"), key=lambda i: i["received_at"], reverse=True)
     waiting = [public(i) for i in items if i["status"] == "waiting"]
-    done = [public(i) for i in items if i["status"] == "checked"]
+    latest = {s["id"]: {"status": s["status"], "label": s["label"]} for s in history.summaries()} if len(items) > len(waiting) else {}
+    done = [{**public(i), "result": latest.get(i["run_id"]) or i["result"]} for i in items if i["status"] == "checked"]  # An answer or a count may have changed it since.
     return {"waiting": waiting[:60], "checked": done[:8], "checked_count": len(done)}
 
 
@@ -227,7 +228,7 @@ def reply_plan(run, history):
     return item["email"], None
 
 
-def send_reply(run, history):
+def send_reply(run, history, who="A person"):
     if not connected():
         raise InboxProblem("Connect the shared inbox first.")
     to, why_not = reply_plan(run, history)
@@ -259,5 +260,5 @@ def send_reply(run, history):
     except (smtplib.SMTPException, OSError):
         raise InboxProblem("The email couldn't be sent. Try again in a minute.")
     sent.append({"at": now(), "to": hide(to), "subject": letter["subject"]})
-    run["audit"].append({"at": now(), "who": "A person", "what": f"Sent the email to {hide(to)}"})
+    run["audit"].append({"at": now(), "who": who, "what": f"Sent the email to {hide(to)}"})
     return run

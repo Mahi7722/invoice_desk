@@ -37,6 +37,7 @@ const SHAPES = {
   sheet: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9.5h16M4 14.8h16M10 9.5V20"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4.5V9H15"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  chat: '<path d="M4 5.5h16v11H11l-4.5 3.5v-3.5H4z"/><path d="M8 9.5h8M8 12.8h5"/>',
   upload: '<path d="M12 16V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 15v4.5h15V15"/>',
 };
 export function icon(name, cls = "") {
@@ -94,6 +95,6 @@ export async function getJSON(url, options) {
   let r;
   try { r = await fetch(url, options); } catch { throw new Error("Can't reach the server. Check your connection and try again."); }
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || "The server didn't answer properly. Try again.");
+  if (!r.ok) throw Object.assign(new Error(body.error || "The server didn't answer properly. Try again."), { status: r.status });
   return body;
 }

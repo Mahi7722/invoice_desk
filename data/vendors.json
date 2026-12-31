@@ -1,39 +1,45 @@
 [
   {
-    "id": "V-101", "name": "Bluepeak Packaging Pvt Ltd", "status": "approved", "gstin": "27ABPCB0000K1ZV",
+    "id": "V-101", "name": "Bluepeak Packaging Pvt Ltd", "status": "approved", "gstin": "27ABPCB0000K1ZV", "e_invoice": true,
     "supplies": "Cartons and labels", "since": "2023-04-11",
     "contact": "Ritu Malhotra", "email": "accounts@bluepeak.example", "phone": "+91 20 5550 0142",
     "bank": { "name": "Deccan Union Bank", "account": "447100821930", "ifsc": "DCUB0001042" }
   },
   {
-    "id": "V-102", "name": "Sundar Cold Logistics", "status": "approved", "gstin": "27ACSFS0000M1ZZ",
+    "id": "V-102", "name": "Sundar Cold Logistics", "status": "approved", "gstin": "27ACSFS0000M1ZZ", "e_invoice": true,
     "supplies": "Refrigerated transport", "since": "2022-09-02",
     "contact": "Prakash Sundar", "email": "billing@sundarcold.example", "phone": "+91 20 5550 0178",
     "bank": { "name": "Konkan Mercantile Bank", "account": "229011756604", "ifsc": "KMBX0000317" }
   },
   {
-    "id": "V-103", "name": "Trivane Industrial Supplies", "status": "approved", "gstin": "24AATFT0000Q1ZZ",
+    "id": "V-103", "name": "Trivane Industrial Supplies", "status": "approved", "gstin": "24AATFT0000Q1ZZ", "e_invoice": true,
     "supplies": "Machine parts", "since": "2021-01-19",
     "contact": "Hetal Dave", "email": "accounts@trivane.example", "phone": "+91 79 5550 0163",
     "bank": { "name": "Deccan Union Bank", "account": "447101907758", "ifsc": "DCUB0002210" }
   },
   {
-    "id": "V-104", "name": "Lumen Facility Services LLP", "status": "approved", "gstin": "27AAGFL0000D1Z5",
+    "id": "V-104", "name": "Lumen Facility Services LLP", "status": "approved", "gstin": "27AAGFL0000D1Z5", "e_invoice": true,
     "supplies": "Plant cleaning", "since": "2024-06-24",
     "contact": "Joseph Pinto", "email": "invoices@lumenfs.example", "phone": "+91 20 5550 0119",
     "bank": { "name": "Konkan Mercantile Bank", "account": "229033480127", "ifsc": "KMBX0000317" }
   },
   {
-    "id": "V-105", "name": "Astra Print Works", "status": "approved", "gstin": "27AFWPA0000C1Z7",
+    "id": "V-105", "name": "Astra Print Works", "status": "approved", "gstin": "27AFWPA0000C1Z7", "e_invoice": false,
     "supplies": "Printed sleeves", "since": "2020-11-05",
     "contact": "Imran Shaikh", "email": "astraprints@mail.example", "phone": "+91 20 5550 0185",
     "bank": { "name": "Deccan Union Bank", "account": "447102553016", "ifsc": "DCUB0001042" }
   },
   {
-    "id": "V-106", "name": "Quillon Traders", "status": "blocked", "gstin": "29AAKCQ0000R1Z5",
+    "id": "V-106", "name": "Quillon Traders", "status": "blocked", "gstin": "29AAKCQ0000R1Z5", "e_invoice": true,
     "supplies": "Office supplies", "since": "2022-02-14",
     "contact": "Accounts team", "email": "hello@quillon.example", "phone": "+91 80 5550 0121",
     "blocked_reason": "Tax registration lapsed in September 2026",
     "bank": { "name": "Konkan Mercantile Bank", "account": "229044102286", "ifsc": "KMBX0000904" }
+  },
+  {
+    "id": "V-107", "name": "Ambervale Glassworks Pvt Ltd", "status": "approved", "gstin": "09AAJCA0000T1ZK", "e_invoice": true,
+    "supplies": "Glass jars and bottles", "since": "2024-02-08",
+    "contact": "Nidhi Saxena", "email": "billing@ambervale.example", "phone": "+91 5612 555 0147",
+    "bank": { "name": "Deccan Union Bank", "account": "447103361185", "ifsc": "DCUB0003076" }
   }
 ]

@@ -32,13 +32,15 @@ FIELDS = {
         "raised": ("Order date", False, "order date,po date,raised,raised on,date"),
         "status": ("Status", False, "status,order status"),
         "title": ("Title", False, "title,order title,purpose,what it is for"),
+        "kind": ("Goods or service", False, "goods or service,type,order type,goods/service"),
     },
     "vendors": {
         "name": ("Vendor", True, "vendor,vendor name,supplier,supplier name,name"),
         "account": ("Bank account", True, "bank account,account number,account no,bank account no,bank account number,a/c no"),
         "ifsc": ("IFSC", False, "ifsc,ifsc code"),
         "bank": ("Bank", False, "bank,bank name"),
-        "gstin": ("Tax number", False, "tax number,gstin,gst no,gst number"),
+        "gstin": ("GST number", False, "gst number,gstin,gst no,tax number"),
+        "e_invoice": ("Needs an IRN", False, "needs an irn,irn needed,irn required,e-invoice,einvoice"),
         "contact": ("Contact", False, "contact,contact person,contact name"),
         "phone": ("Phone", False, "phone,phone number,mobile"),
         "email": ("Email", False, "email,email address"),
@@ -267,7 +269,8 @@ def build(kind, rows, at, columns, vendors, orders):
             key = _same_order(raw, orders)
             unit = _text(get(row, "unit")).lower().strip(".") or "nos"
             status = "closed" if re.search(r"clos|complet|cancel", _clean(get(row, "status")).lower()) else "open"
-            order = made.setdefault(key, {"id": key, "vendor_id": vendor["id"], "raised": _day(get(row, "raised")), "status": status, "title": _text(get(row, "title")), "lines": []})
+            sort = _clean(get(row, "kind")).lower()
+            order = made.setdefault(key, {"id": key, "vendor_id": vendor["id"], "raised": _day(get(row, "raised")), "status": status, "kind": "service" if "serv" in sort else "goods" if sort else None, "title": _text(get(row, "title")), "lines": []})
             order["lines"].append({"item": item[:160], "quantity": int(quantity) if quantity == int(quantity) else quantity, "unit": UNITS.get(unit, unit), "unit_price": price})
         elif kind == "vendors":
             name, account = _text(get(row, "name")), digits(_text(get(row, "account")))
@@ -279,13 +282,14 @@ def build(kind, rows, at, columns, vendors, orders):
                 problems.append({"row": n, "text": f"{name}: there's no usable bank account."})
                 continue
             state = _clean(get(row, "status")).lower()
-            fresh = {"name": name, "status": "blocked" if re.search(r"block|hold|inactive|suspend", state) else "approved", "gstin": squash(get(row, "gstin")) or None,
+            said = _clean(get(row, "e_invoice")).lower()
+            fresh = {"name": name, "e_invoice": True if said in ("yes", "y", "true", "1") else False if said in ("no", "n", "false", "0") else None, "status": "blocked" if re.search(r"block|hold|inactive|suspend", state) else "approved", "gstin": squash(get(row, "gstin")) or None,
                      "supplies": _text(get(row, "supplies")), "since": _day(get(row, "since")), "contact": _text(get(row, "contact")), "phone": _text(get(row, "phone")),
                      "email": _text(get(row, "email")), "blocked_reason": _text(get(row, "blocked_reason")),
                      "bank": {"name": _text(get(row, "bank")), "account": account, "ifsc": squash(get(row, "ifsc"))}}
             if old:
                 bank = {**old.get("bank", {}), **{k: v for k, v in fresh["bank"].items() if v}}
-                fresh = {**old, **{k: v for k, v in fresh.items() if v}, "bank": bank}
+                fresh = {**old, **{k: v for k, v in fresh.items() if v or v is False}, "bank": bank}
                 if fresh["status"] == "approved":
                     fresh.pop("blocked_reason", None)
             else:
@@ -305,8 +309,9 @@ def build(kind, rows, at, columns, vendors, orders):
                 "net": to_float(get(row, "net")) or total, "total": total, "status": "paid", "settled_on": _day(get(row, "settled_on")) or _day(get(row, "invoice_date")) or date.today().isoformat()}
     if kind == "orders":
         for o in made.values():
+            old = next((x for x in orders if x["id"] == o["id"]), None)
+            o["kind"] = o["kind"] or (old or {}).get("kind")
             if not o["title"]:
-                old = next((x for x in orders if x["id"] == o["id"]), None)
                 o["title"] = old["title"] if old else o["lines"][0]["item"] + (f" and {len(o['lines']) - 1} more" if len(o["lines"]) > 1 else "")
     return list(made.values()), problems
 
@@ -332,12 +337,16 @@ def _differences(kind, old, new):
             out.append(f"now {new['status']}")
         if old["vendor_id"] != new["vendor_id"]:
             out.append("a different vendor")
+        if new.get("kind") and old.get("kind") != new["kind"]:
+            out.append("now a service" if new["kind"] == "service" else "now goods, so the warehouse has to count it")
     elif kind == "vendors":
         if digits(old.get("bank", {}).get("account")) != digits(new["bank"].get("account")):
             out.append(f"bank account now ends in {digits(new['bank'].get('account'))[-4:]}")
         if old["status"] != new["status"]:
             out.append(f"now {new['status']}")
-        for k, word in (("phone", "phone number"), ("email", "email"), ("gstin", "tax number")):
+        if new.get("e_invoice") is not None and old.get("e_invoice") != new["e_invoice"]:
+            out.append("now needs an IRN" if new["e_invoice"] else "no longer needs an IRN")
+        for k, word in (("phone", "phone number"), ("email", "email"), ("gstin", "GST number")):
             if new.get(k) and squash(old.get(k)) != squash(new.get(k)):
                 out.append(f"new {word}")
     elif abs(old["total"] - new["total"]) > 0.5:
@@ -494,6 +503,7 @@ def typed_order(form, history):
     key = _same_order(raw, book.orders)
     old = book.order(key)
     order = {"id": key, "vendor_id": vendor["id"], "raised": old["raised"] if old else date.today().isoformat(), "status": "closed" if form.get("status") == "closed" else "open",
+             "kind": form["kind"] if form.get("kind") in ("goods", "service") else (old or {}).get("kind"),
              "title": (old["title"] if old else lines[0]["item"] + (f" and {len(lines) - 1} more" if len(lines) > 1 else "")), "lines": lines}
     book.orders = _merge("orders", book.orders, [order], False)
     _note_added(book, f"{key} typed in")

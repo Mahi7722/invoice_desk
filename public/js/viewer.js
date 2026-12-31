@@ -108,6 +108,9 @@ export class Viewer {
     const targets = {
       vendor_name: [squash(fields.vendor_name)],
       vendor_gstin: [squash(fields.vendor_gstin)],
+      bill_to_gstin: [squash(fields.bill_to_gstin)],
+      delivery_address: [squash(fields.delivery_address), squash(fields.delivery_address).slice(0, 24)],
+      irn: [squash(fields.irn), squash(fields.irn).slice(0, 32)],
       invoice_number: [squash(fields.invoice_number)],
       invoice_date: datePatterns(fields.invoice_date),
       po_number: [squash(fields.po_number)],
@@ -136,7 +139,7 @@ export class Viewer {
     if (seen) {
       const [top, left, bottom, right] = seen.box.map((v) => v / 1000);
       const box = { page: seen.page, x1: left, y1: top, x2: right, y2: bottom };
-      if ((bottom - top) * (right - left) < 0.45) return name === "lines" || name === "notes" ? box : this.#snap(box);
+      if ((bottom - top) * (right - left) < 0.45) return ["lines", "notes", "signature"].includes(name) ? box : this.#snap(box);
     }
     return null;
   }

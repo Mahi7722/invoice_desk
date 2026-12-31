@@ -2,8 +2,8 @@
 import { h, add, swap, icon, STATUS, inr, count, clock, seconds, wait, getJSON, post, niceDate, localDay } from "/js/dom.js";
 import { Viewer } from "/js/viewer.js";
 
-const STEPS = [["read", "Read the invoice"], ["invoice", "Check the invoice"], ["vendor", "Check the vendor"], ["order", "Find the purchase order"], ["compare", "Compare"], ["decide", "Decide"]];
-const DOING = { read: "The AI is reading it", invoice: "Checking the details and sums", vendor: "Checking who sent it and where the money goes", order: "Looking for the order", compare: "Comparing it with the order and paid invoices", decide: "Making the decision" };
+const STEPS = [["read", "Read the invoice"], ["invoice", "Check the invoice"], ["vendor", "Check the vendor"], ["order", "Find the purchase order"], ["compare", "Compare with the order"], ["delivery", "Check the delivery"], ["decide", "Decide"]];
+const DOING = { read: "The AI is reading it", invoice: "Checking the details and sums", vendor: "Checking who sent it and where the money goes", order: "Looking for the order", compare: "Comparing it with the order and paid invoices", delivery: "Looking up what the warehouse counted", decide: "Making the decision" };
 
 export class RunView {
   constructor(root, keep) {
@@ -21,7 +21,7 @@ export class RunView {
     this.decision = h("section", { class: "decision", "aria-live": "polite" });
     this.list = h("ol", { class: "stages" }, STEPS.map(([key, title], i) => this.#step(key, title, i + 1)));
     this.after = h("div");
-    this.trail = h("section", { class: "trail", "aria-label": "Checks" }, this.decision, h("h2", {}, "Every step"), this.list, this.after);
+    this.trail = h("section", { class: "trail", "aria-label": "Checks" }, this.decision, h("h2", {}, "Every step", (this.score = h("small", { class: "score" }))), this.list, this.after);
     swap(this.root, h("div", { class: "run" }, this.viewer.root, this.trail));
     this.shown = this.viewer.open({ url: run.file_url, file, mime: run.mime });
   }
@@ -48,7 +48,7 @@ export class RunView {
         this.#busy(i);
         this.#paint(step.key, { status: "working", summary: DOING[step.key] + "…" });
         if (step.key === "read") this.viewer.scanning(true);
-        else await wait(420);
+        else await wait(280);
       } else if (step.event === "stage") {
         if (step.fields) this.raw = step.fields;
         await this.#reveal(step.stage);
@@ -67,8 +67,8 @@ export class RunView {
   }
 
   #busy(i) {
-    swap(this.decision, h("p", { class: "verdict" }, "Checking this invoice"), h("p", { class: "next soft" }, `Step ${i + 1} of 6. ${DOING[STEPS[i][0]]}.`),
-      h("div", { class: "progress", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "6", "aria-valuenow": String(i) }, STEPS.map((_, n) => h("i", { class: n < i ? "done" : n === i ? "now" : "" }))));
+    swap(this.decision, h("p", { class: "verdict" }, "Checking this invoice"), h("p", { class: "next soft" }, `Step ${i + 1} of ${STEPS.length}. ${DOING[STEPS[i][0]]}.`),
+      h("div", { class: "progress", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(STEPS.length), "aria-valuenow": String(i) }, STEPS.map((_, n) => h("i", { class: n < i ? "done" : n === i ? "now" : "" }))));
   }
 
   async #reveal(stage) {
@@ -82,7 +82,7 @@ export class RunView {
         facts[i].classList.add("appear");
         facts[i].hidden = false;
         if (list[i].value) this.viewer.mark(list[i].field, this.raw);
-        await wait(210);
+        await wait(130);
       }
       await wait(500);
       this.viewer.quiet();
@@ -98,12 +98,12 @@ export class RunView {
           if (result === "review" || result === "fail") this.viewer.tone(field, result);
           this.viewer.focus(field, true);
         }
-        await wait(result === "review" || result === "fail" ? 520 : 230);
+        await wait(result === "review" || result === "fail" ? 560 : 135);
         if (field) this.viewer.focus(field, false);
         this.viewer.quiet();
       }
     }
-    await wait(stage.key === "read" ? 500 : 480);
+    await wait(stage.key === "read" ? 400 : 320);
     this.#paint(stage.key, stage, false, stage.status === "review" || stage.status === "fail");
   }
 
@@ -122,7 +122,10 @@ export class RunView {
 
   #settle(run, landing) {
     this.raw = run.fields;
+    for (const [key, step] of this.steps) step.li.hidden = !run.stages.some((s) => s.key === key); // Runs from before a step existed don't have it.
     for (const s of run.stages) this.#paint(s.key, s, false, s.status === "review" || s.status === "fail");
+    const all = run.stages.flatMap((s) => s.checks), bad = all.filter((c) => ["review", "fail"].includes(c.result) && !c.settled).length;
+    this.score.textContent = all.length > 1 ? (bad ? `${all.length} things checked, ${bad} ${bad === 1 ? "needs" : "need"} attention` : `${all.length} things checked, all fine`) : "";
     this.#decide(run);
     if (landing) {
       this.#marks(run);
@@ -205,6 +208,7 @@ export class RunView {
       }
     };
     const row = h("div", { class: "row" });
+    if (d.issue === "not_received" && this.handoff) row.append(h("button", { class: "btn primary", type: "button", onclick: () => this.handoff() }, "Log in as Warehouse"));
     add(row, d.actions.map((a) => h("button", { class: `btn${a.primary ? " primary" : ""}${d.question || a.primary ? "" : " small"}`, type: "button", onclick: () => press(a, row) }, a.label)));
     return h("div", { class: d.question ? "ask" : "aside" }, d.question ? h("p", {}, d.question) : null, row, problem);
   }
@@ -229,13 +233,13 @@ export class RunView {
 
   // ---- Steps
   #step(key, title, n) {
-    const badge = h("span", { class: "badge" }, n), sum = h("span", { class: "sum" }), took = h("span", { class: "took" }), body = h("div", { class: "pad" });
+    const badge = h("span", { class: "badge" }, n), sum = h("span", { class: "sum" }), took = h("span", { class: "took" }), body = h("div", { class: "pad" }), ticks = h("ul", { class: "ticks" });
     const id = `step-${key}`, li = h("li", { class: "stage waiting" });
     const head = h("button", { type: "button", "aria-expanded": "false", "aria-controls": id, disabled: true }, badge, h("span", {}, h("span", { class: "name" }, title), sum), took, icon("down", "turn"));
     head.addEventListener("click", () => this.#open(key, !li.classList.contains("open")));
     head.querySelector(".turn").style.visibility = "hidden";
-    add(li, [head, h("div", { class: "fold", id }, h("div", {}, body))]);
-    this.steps.set(key, { li, head, badge, sum, took, body, n });
+    add(li, [head, ticks, h("div", { class: "fold", id }, h("div", {}, body))]);
+    this.steps.set(key, { li, head, badge, sum, took, body, ticks, n });
     return li;
   }
   #open(key, on) {
@@ -250,6 +254,8 @@ export class RunView {
     s.badge.setAttribute("aria-label", { working: "In progress", pass: "Passed", note: "Passed, with a note", review: "Needs review", fail: "Failed", skipped: "Skipped" }[st]);
     s.sum.textContent = building ? DOING[key] + "…" : stage.summary || "";
     s.took.textContent = key === "read" && !building && st !== "working" && stage.extra?.reading?.how === "live" ? `AI, ${seconds(stage.ms)}` : "";
+    // The list of what was checked is always there. Open the step to read what was found.
+    swap(s.ticks, building || st === "working" ? null : (stage.checks || []).map((c) => { const r = c.settled ? "pass" : c.result; return h("li", { class: r }, icon({ pass: "pass", note: "note", review: "reviewFull", fail: "fail" }[r], `i-${r}`), c.label, h("span", { class: "visually-hidden" }, { pass: ", fine", note: ", worth knowing", review: ", needs attention", fail: ", failed" }[r])); }));
     const parts = stage.checks ? this.#details(stage, building) : [];
     swap(s.body, parts);
     const has = parts.length > 0;
@@ -283,6 +289,7 @@ export class RunView {
     if (x.repeat) out.push(this.#twins(x.repeat, building));
     if (x.usage) out.push(this.#usage(x.usage, building));
     if (x.candidates) out.push(this.#guesses(x.candidates, building));
+    if (x.delivery?.rows?.length) out.push(this.#threeWay(x.delivery, building));
     return out;
   }
   #check(c, building) {
@@ -308,6 +315,15 @@ export class RunView {
         h("i", { class: `limit${u.value / full > 0.86 ? " end" : ""}`, style: { left: `calc(${pct(u.value)} - 1px)` } }, h("span", {}, `Order: ${inr(u.value)}${units(u.ordered)}`))),
       h("div", { class: "key" }, u.before ? h("span", { vars: { "--c": "#8d9db8" } }, `Billed before: ${inr(u.before)}${units(u.before_units)}`) : null, h("span", { vars: { "--c": "var(--stamp)" } }, `This invoice: ${inr(u.this)}${units(u.this_units)}`),
         past ? h("span", { vars: { "--c": "var(--hold)" } }, `Past the order: ${inr(past)}`) : null));
+  }
+  // Ordered, arrived, billed: the same scale, one under the other, so a gap is easy to see.
+  #threeWay(d, building) {
+    const unit = (n, u) => `${count(n)} ${n === 1 ? u.replace(/s$/, "") : u}`;
+    return h("div", { class: "evidence", hidden: building, "data-step": true }, h("h3", {}, "Ordered, arrived and billed"), d.rows.map((r) => {
+      const full = Math.max(r.ordered, r.arrived, r.billed, 1), pct = (n) => `${(n / full) * 100}%`, bar = (label, text, ...parts) => h("div", { class: "way" }, h("span", {}, label), h("span", { class: "track" }, parts.map(([cls, n]) => (n > 0 ? h("i", { class: cls, style: { width: pct(n) } }) : null))), h("span", {}, text));
+      return h("div", { class: "ways" }, d.rows.length > 1 ? h("p", {}, r.item) : null, bar("Ordered", unit(r.ordered, r.unit), ["plain", r.ordered]),
+        bar("Arrived", unit(r.arrived, r.unit) + (r.damaged ? `, ${count(r.damaged)} damaged` : ""), ["good", r.good], ["damaged", r.damaged]), bar("Billed", unit(r.billed, r.unit), ["billed", r.pay], ["excess", r.billed - r.pay]));
+    }), d.receipts.map((r) => h("p", { class: "soft", style: { marginTop: "10px", fontSize: "15px" } }, `${r.id}, counted by ${r.by} on ${niceDate(r.date)}.${r.note ? ` "${r.note}"` : ""}`)));
   }
   #guesses(list, building) {
     return h("div", { class: "evidence", hidden: building, "data-step": true }, h("h3", {}, "Open orders for this vendor"), list.map((c, i) => h("div", { class: `guess${i === 0 ? " best" : ""}` },

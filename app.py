@@ -6,13 +6,14 @@ On Vercel the same file is found and started automatically.
 import json
 import os
 import re
+from datetime import timedelta
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
+from flask import Flask, Response, abort, jsonify, request, send_from_directory, session, stream_with_context
 from werkzeug.exceptions import HTTPException
 
-from desk import importer, inbox, reader, records
-from desk.pipeline import answer, mark_paid, process, summary_of, undo_paid
+from desk import helper, importer, inbox, people, reader, records, warehouse
+from desk.pipeline import after_a_count, answer, mark_paid, process, summary_of, undo_paid
 from desk.records import Book
 from desk.rules import PLAIN_RULES
 from desk.store import History
@@ -20,19 +21,65 @@ from desk.store import History
 HERE = Path(__file__).resolve().parent
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = int(4.4 * 1024 * 1024)
+app.secret_key = people.secret()
+app.config.update(SESSION_COOKIE_NAME="desk", SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL")), PERMANENT_SESSION_LIFETIME=timedelta(days=7))
 app.json.ensure_ascii = False
 app.json.sort_keys = False
 history = History()
 
 SAMPLES = [
     {"id": "clean", "title": "Clean invoice", "about": "Matches its order. One price is slightly up, inside our limit.", "kind": "Normal case"},
-    {"id": "duplicate", "title": "Paid once already", "about": "The same bill comes back with a new number and date.", "kind": "Edge case"},
+    {"id": "short", "title": "Broken in transit", "about": "Bills 5,000 jars, but the warehouse counted fewer in one piece.", "kind": "Edge case"},
+    {"id": "duplicate", "title": "Paid once already", "about": "An old bill with a new number. Its IRN gives it away.", "kind": "Edge case"},
     {"id": "split", "title": "One trip too many", "about": "Fine alone, but the third bill on this order goes past it.", "kind": "Edge case"},
     {"id": "bank", "title": "New bank account", "about": "Everything matches, except where the money should go.", "kind": "Edge case"},
+    {"id": "waiting", "title": "Not delivered yet", "about": "Waits until the Warehouse login counts the goods.", "kind": "Edge case"},
     {"id": "scan", "title": "Scan, no order number", "about": "A crooked photo with tax inside the price.", "kind": "Edge case"},
     {"id": "monthly", "title": "Same amount, next month", "about": "Looks like a repeat, but it's a normal monthly bill.", "kind": "Normal case"},
 ]
 SAMPLE_IDS = {s["id"] for s in SAMPLES}
+
+
+# ---- The door ------------------------------------------------------------------------------------
+ANYONE = {"/api/state", "/api/login", "/api/logout", "/api/health", "/api/try-excel"}
+BOTH = {"/api/warehouse", "/api/ask"}
+
+
+@app.before_request
+def at_the_door():
+    """Finance and the Warehouse each get their own part. This is checked here, so hiding a button isn't the only thing in the way."""
+    path = request.path
+    if not path.startswith("/api/") or path in ANYONE or path.startswith("/api/try/"):
+        return None
+    who = session.get("who")
+    if not who:
+        return jsonify(error="Log in first.", login=True), 401
+    if path in BOTH or (who["role"] == "warehouse") == (path == "/api/warehouse/count"):
+        return None
+    return jsonify(error=people.WAREHOUSE_ONLY if who["role"] == "finance" else people.FINANCE_ONLY), 403
+
+
+def signed():
+    """How a person's name goes into the record of what happened."""
+    who = session.get("who") or {"name": "A person", "title": ""}
+    return f"{who['name']}, {who['title']}" if who["title"] else who["name"]
+
+
+@app.post("/api/login")
+def log_in():
+    sent = request.get_json(silent=True) or {}
+    try:
+        session["who"] = people.log_in(str(sent.get("role", "")), sent.get("name"), sent.get("password"))
+    except people.LoginProblem as problem:
+        return jsonify(error=str(problem)), 400
+    session.permanent = True
+    return jsonify(me=session["who"])
+
+
+@app.post("/api/logout")
+def log_out():
+    session.clear()
+    return jsonify(ok=True)
 
 
 @app.after_request
@@ -86,14 +133,15 @@ def public_file(name):
 @app.get("/api/state")
 def state():
     return jsonify(company=records.COMPANY, samples=SAMPLES, rules=PLAIN_RULES, ai_ready=bool(reader.api_key()), ai_model=reader.model_label(reader.MODELS[0]),
-                   history_lasting=history.lasting, inbox=inbox.connected(), inbox_address=inbox.address() if inbox.connected() else None)
+                   history_lasting=history.lasting, inbox=inbox.connected(), inbox_address=inbox.address() if inbox.connected() else None, me=session.get("who"), logins=people.logins())
 
 
 @app.get("/api/health")
 def health():
     """Is everything connected? Add ?ai=1 to send the AI a one-word test, ?inbox=1 to look in the mailbox, and ?sheet=<link> to see if a Google Sheet can be read."""
     out = {"ai_key_found": bool(reader.api_key()), "models": reader.MODELS, "history": "database" if history.lasting else "temporary memory", "history_working": history.working(),
-           "inbox": "connected" if inbox.connected() else "not connected", "records": Book.current(history).source.get("name")}
+           "inbox": "connected" if inbox.connected() else "not connected", "records": Book.current(history).source.get("name"), "invoices_checked": len(history.summaries()),
+           "deliveries_counted": len(warehouse.receipts(history))}
     if request.args.get("ai"):
         wanted = request.args["ai"]
         out["ai_test"] = reader.test_connection(wanted if wanted in reader.MODELS else None)
@@ -128,12 +176,13 @@ def records_brief(book):
 @app.get("/api/today")
 def today():
     runs, book = history.summaries(), Book.current(history)
-    waiting = [r for r in runs if r["status"] == "review"]
+    waiting = [r for r in runs if r["status"] == "review" and r["issue"] != "not_received"]
+    counting = [r for r in runs if r["status"] == "review" and r["issue"] == "not_received"]
     owed = sorted((r for r in runs if r["status"] == "approved" and not r.get("paid_on")), key=lambda r: r.get("pay_by") or "9999")
     paid = [r for r in runs if r.get("paid_on")]
     total = lambda rows, key: round(sum(r.get(key) or 0 for r in rows), 2)
     return jsonify(inbox=inbox_view((history.get_value("inbox") or {}).get("problem") if inbox.connected() else None), records=records_brief(book), checked=len(runs),
-                   waiting={"count": len(waiting), "total": total(waiting, "total"), "rows": waiting[:3]},
+                   waiting={"count": len(waiting), "total": total(waiting, "total"), "rows": waiting[:3]}, counting={"count": len(counting), "total": total(counting, "total")},
                    owed={"count": len(owed), "total": total(owed, "paid"), "rows": owed[:3]}, paid={"count": len(paid), "total": total(paid, "paid")})
 
 
@@ -162,6 +211,28 @@ def remove_mail(item_id):
     return jsonify(inbox_view())
 
 
+# ---- The warehouse ------------------------------------------------------------------------------------------
+def warehouse_view():
+    return warehouse.board(Book.current(history), warehouse.receipts(history), history.summaries())
+
+
+@app.get("/api/warehouse")
+def deliveries():
+    return jsonify(warehouse_view())
+
+
+@app.post("/api/warehouse/count")
+def count_delivery():
+    """The Warehouse saves a count. Every invoice that was waiting for it is checked again straight away."""
+    sent = request.get_json(silent=True) or {}
+    try:
+        receipt = warehouse.record(sent, Book.current(history).order(sent.get("order")), session["who"]["name"], history)
+    except warehouse.CountProblem as problem:
+        return jsonify(error=str(problem)), 400
+    changed = after_a_count(receipt, history)
+    return jsonify(saved=receipt, changed=[{"invoice_number": c["invoice_number"], "approved": c["status"] == "approved"} for c in changed], **warehouse_view())
+
+
 # ---- Records ---------------------------------------------------------------------------------------------
 def records_view():
     book = Book.current(history)
@@ -173,7 +244,8 @@ def records_view():
                        "invoices": [{k: b.get(k) for k in ("invoice_number", "net", "invoice_date", "status")} for b in billed]})
     paid = [{**p, "vendor": names.get(p["vendor_id"], "Unknown vendor")} for p in ledger]
     vendors = [{**v, "bank": {**v.get("bank", {}), "account": "•••• " + v["bank"]["account"][-4:] if (v.get("bank") or {}).get("account") else None}} for v in book.vendors]
-    return {**records_brief(book), "vendors": vendors, "orders": orders, "paid": sorted(paid, key=lambda p: p["settled_on"], reverse=True), "rules": PLAIN_RULES}
+    return {**records_brief(book), "vendors": vendors, "orders": orders, "paid": sorted(paid, key=lambda p: p["settled_on"], reverse=True),
+            "deliveries": warehouse_view()["done"], "rules": PLAIN_RULES}
 
 
 @app.get("/api/records")
@@ -225,6 +297,14 @@ def try_excel():
     data = (HERE / "samples" / "excel" / "messy-orders-example.xlsx").read_bytes()
     plan = importer.prepare(importer.read_file(data, "messy-orders-example.xlsx"), {"kind": "file", "name": "messy-orders-example.xlsx"}, Book.demo())
     return jsonify(plan["report"])
+
+
+# ---- The helper ----------------------------------------------------------------------------------------------
+@app.post("/api/ask")
+def ask_helper():
+    sent = request.get_json(silent=True) or {}
+    earlier = sent.get("earlier") if isinstance(sent.get("earlier"), list) else []
+    return jsonify(helper.ask(sent.get("question"), earlier, session["who"]["role"], Book.current(history), history, inbox.address() if inbox.connected() else None))
 
 
 # ---- Runs --------------------------------------------------------------------------------------------
@@ -315,7 +395,7 @@ def answer_run(run_id):
     kept = sent.get("run") if not history.lasting else None
     run = kept if isinstance(kept, dict) and kept.get("id") == run_id else find_run(run_id)
     try:
-        return jsonify(with_reply(answer(run, str(sent.get("action", "")), history)))
+        return jsonify(with_reply(answer(run, str(sent.get("action", "")), history, signed())))
     except ValueError as problem:
         return jsonify(error=str(problem)), 409
 
@@ -326,7 +406,7 @@ def pay_run(run_id):
     kept = sent.get("run") if not history.lasting else None
     run = kept if isinstance(kept, dict) and kept.get("id") == run_id else find_run(run_id)
     try:
-        return jsonify(with_reply(undo_paid(run, history) if sent.get("undo") else mark_paid(run, sent.get("paid_on"), sent.get("reference"), history)))
+        return jsonify(with_reply(undo_paid(run, history, signed()) if sent.get("undo") else mark_paid(run, sent.get("paid_on"), sent.get("reference"), history, signed())))
     except ValueError as problem:
         return jsonify(error=str(problem)), 409
 
@@ -335,7 +415,7 @@ def pay_run(run_id):
 def send_email(run_id):
     run = find_run(run_id)
     try:
-        inbox.send_reply(run, history)
+        inbox.send_reply(run, history, signed())
     except inbox.InboxProblem as problem:
         return jsonify(error=str(problem)), 409
     history.save_run(run, summary_of(run))
@@ -344,8 +424,9 @@ def send_email(run_id):
 
 @app.post("/api/runs/clear")
 def clear_runs():
-    """Start fresh: forget every past run and put the emailed invoices back as new. The records stay as they are."""
+    """Start fresh: forget every past run and every delivery counted here, and put the emailed invoices back as new. The records stay as they are."""
     history.clear_runs()
+    history.drop_value("receipts")
     inbox.reopen(history)
     return jsonify(ok=True)
 

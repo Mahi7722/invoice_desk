@@ -1,21 +1,24 @@
-"""Stage 6: turn the check results into one decision, one question and, when needed, one email.
+"""Stage 7: turn the check results into one decision, one question and, when needed, one email.
 
 The order of ISSUES is the order of importance. If several things are wrong, the first one
 in this list sets the headline and the question. The rest are listed as reasons.
 """
 from datetime import timedelta
 
+from . import rules
 from .records import COMPANY
 from .text import inr, last4, nice_date, number, to_date
-from .stages import plural
+from .stages import join_words, plural
 
 ISSUES = {
     "not_invoice": "Not an invoice", "vendor_blocked": "Vendor blocked", "duplicate": "Repeat invoice", "unreadable": "Couldn't be read",
-    "credit_note": "Credit note", "vendor_unknown": "Unknown vendor", "bank_account": "Bank account changed", "ai_text": "Hidden instructions",
-    "missing": "Missing details", "wrong_company": "Not addressed to us", "currency": "Wrong currency", "order_confirm": "No order number",
-    "order_missing": "No matching order", "order_other_vendor": "Wrong order", "order_closed": "Order closed", "number_reused": "Number used before",
+    "credit_note": "Credit note", "irn_wrong": "Wrong IRN", "vendor_unknown": "Unknown vendor", "bank_account": "Bank account changed", "ai_text": "Hidden instructions",
+    "missing": "Missing details", "wrong_company": "Not addressed to us", "tax_number": "Vendor's GST number", "our_gstin": "Our GST number", "delivery_address": "Delivery address",
+    "irn_missing": "No IRN", "not_signed": "Not signed", "currency": "Wrong currency", "order_confirm": "No order number",
+    "order_missing": "No matching order", "order_other_vendor": "Wrong order", "order_closed": "Order closed", "before_order": "Dated before the order", "number_reused": "Number used before",
     "maybe_repeat": "Possible repeat", "over_order": "Over the order", "not_ordered": "Item not ordered", "price": "Price too high",
-    "sums": "Sums don't add up", "future_date": "Future date", "too_old": "Too old", "hard_to_read": "Hard to read", "high_value": "Large amount",
+    "sums": "Sums don't add up", "short_delivery": "Less arrived", "future_date": "Future date", "too_old": "Too old", "hard_to_read": "Hard to read",
+    "not_received": "Waiting for the warehouse", "high_value": "Large amount",
 }
 IMPORTANCE = list(ISSUES)
 
@@ -32,16 +35,43 @@ def pay_by(f):
     return due
 
 
-def part_payment(ctx):
+def _with_tax(ctx, net):
+    """Add tax at the invoice's own rate. Returns None when the rate makes no sense, or when a part would cost more than the whole."""
+    f = ctx["fields"]
+    rate = f["tax_rate"] / 100 if f["tax_rate"] else (f["total"] - ctx["net"]) / ctx["net"] if f["total"] and ctx["net"] else -1
+    total = round(net * (1 + rate), 2)
+    return total if 0 <= rate <= 1 and 0 < total <= (f["total"] or 0) + rules.ROUNDING else None
+
+
+def order_part(ctx):
     """What we could pay if we stop at the order's limit: whole units only, plus the same tax rate."""
-    u, f = ctx.get("usage"), ctx["fields"]
-    if not u or not u.get("left_units") or not u["unit"] or u["left_units"] < 1 or len(ctx["order"]["lines"]) != 1:
+    u, order = ctx.get("usage"), ctx.get("order")
+    if not u or not u.get("left_units") or not u["unit"] or u["left_units"] < 1 or len(order["lines"]) != 1:
         return None
-    net = u["left_units"] * ctx["order"]["lines"][0]["unit_price"]
-    rate = f["tax_rate"] / 100 if f["tax_rate"] else (f["total"] - ctx["net"]) / ctx["net"]
-    if not 0 <= rate <= 1:
+    net = u["left_units"] * order["lines"][0]["unit_price"]
+    total = _with_tax(ctx, net)
+    return total and {"units": u["left_units"], "unit": u["unit"], "net": net, "total": total, "words": plural(u["left_units"], u["unit"]), "why": f"That's everything {order['id']} still covers.",
+                      "reason": "which is all the order still covers", "lines": [{"item": order["lines"][0]["item"], "quantity": u["left_units"]}]}
+
+
+def arrived_part(ctx):
+    """What we should pay when less arrived than was billed: the good items only.
+    The price is the invoice's own, unless it's odd or higher than we agreed. Then it's the order's."""
+    rows, billed = [r for r in ctx.get("delivery") or [] if r["billed"]], ctx.get("prices") or {}
+    if not rows or not any(r["pay"] for r in rows):
         return None
-    return {"units": u["left_units"], "unit": u["unit"], "net": net, "total": round(net * (1 + rate), 2)}
+    agreed = {line["item"]: line["unit_price"] for line in ctx["order"]["lines"]}
+    fair = lambda item: billed[item] if 0 < billed.get(item, 0) <= agreed[item] * (1 + rules.PRICE_TOLERANCE) + 1e-9 else agreed[item]
+    net = round(sum(r["pay"] * fair(r["item"]) for r in rows), 2)
+    total, one = _with_tax(ctx, net), rows[0] if len(rows) == 1 else None
+    return total and {"units": sum(r["pay"] for r in rows), "unit": one["unit"] if one else None, "net": net, "total": total, "words": plural(one["pay"], one["unit"]) if one else "what arrived",
+                      "why": "That's everything that arrived in good condition.", "reason": "which is all that arrived in good condition", "lines": [{"item": r["item"], "quantity": r["pay"]} for r in rows]}
+
+
+def chosen_part(ctx):
+    """A person may have chosen to pay for part. If they did so twice, the smaller amount counts."""
+    picked = [work(ctx) for issue, work in (("over_order", order_part), ("short_delivery", arrived_part)) if ctx["resolved"].get(issue) == "part"]
+    return min((x for x in picked if x), key=lambda x: x["total"], default=None)
 
 
 def email(ctx, subject, lines):
@@ -70,7 +100,7 @@ def describe(issue, ctx):
             question=None, actions=[button("override", "It isn't a repeat, continue")],
             email=email(ctx, f"Invoice {ref} looks like a repeat of {e['invoice_number']}", [
                 f"We received invoice {ref}, dated {nice_date(f['invoice_date'])}, for {total}" + (f". It covers {f['service_period']}." if f["service_period"] else "."),
-                f"We already {done} this work on {nice_date(e['settled_on'])} under invoice {e['invoice_number']}, for the same amount, so we haven't processed the new one.",
+                f"We already {done} this work on {nice_date(e['settled_on'])} under invoice {e['invoice_number']}, for the same amount, so we haven't processed the new one." + (f" It also carries the IRN that was issued for {ctx['irn_of']}." if ctx.get("irn_of") else ""),
                 "If it's for different work, please reply with the service dates and we'll check it again."]))
     if i == "bank_account":
         return dict(
@@ -83,13 +113,13 @@ def describe(issue, ctx):
                 "To protect us both, we're holding the payment and haven't changed our records. We'll call you on the number we already have to confirm.",
                 "If you didn't ask for this change, please tell us straight away. Someone may be using your name."]))
     if i == "over_order":
-        u, part = ctx["usage"], part_payment(ctx)
+        u, part = ctx["usage"], order_part(ctx)
         unit = u["unit"]
         extra = (u["before_units"] or 0) + (u["this_units"] or 0) - (u["ordered"] or 0) if unit and u["this_units"] else 0
         head = f"This goes past the order by {plural(extra, unit)}" if extra > 0 else f"This goes past the order by {inr(u['after'] - u['value'])}"
         actions = []
         if part:
-            actions.append(button("part", f"Pay for {plural(part['units'], part['unit'])} only: {inr(part['total'])}", True))
+            actions.append(button("part", f"Pay for {part['words']} only: {inr(part['total'])}", True))
         actions += [button("confirm", f"Approve the full {total}", not part), send_back]
         earlier = " and ".join(e["invoice_number"] for e in u["earlier"])
         ask = f"Please send a corrected invoice for {plural(part['units'], part['unit'])}, or the approval you were given for the extra {plural(extra, unit).split(' ', 1)[1]}." if part else "Please send a corrected invoice, or the approval you were given for the extra amount."
@@ -97,6 +127,37 @@ def describe(issue, ctx):
         return dict(headline=head, next="Choose what to pay. The email asks the vendor to correct the rest.",
                     question=f"Do you want to pay for the extra {plural(extra, unit).split(' ', 1)[1]}?" if extra > 0 else "Do you want to approve the extra amount?",
                     actions=actions, email=email(ctx, f"Invoice {ref} goes past order {order['id']}", [sums, ask]))
+    if i == "short_delivery":  # There is no "pay it all" button here on purpose. Nobody can pay for goods that didn't arrive.
+        rows, part = [r for r in ctx["delivery"] if r["billed"] > r["pay"]], arrived_part(ctx)
+        r = rows[0]
+        got = next((x for x in reversed(ctx["receipts"]) if x["po_id"] == order["id"]), None)
+        lines = [f"Invoice {ref} bills {plural(x['billed'], x['unit'])} of {x['item']}. Our warehouse counted {number(x['arrived'])}" + (f", and {number(x['damaged'])} of those were damaged" if x["damaged"] else "") + f". So we can pay for {number(x['pay'])}." for x in rows]
+        owed = f" That's {inr(f['total'] - part['total'])} with tax." if part else ""
+        return dict(headline=f"Only {number(r['pay'])} of {plural(r['billed'], r['unit'])} arrived in good condition" if len(rows) == 1 else "Less arrived than they billed for",
+                    next="Pay for what arrived. If the rest turns up later, the warehouse counts it and the app checks this invoice again.",
+                    question="Pay only for what arrived?" if part else None,
+                    actions=([button("part", f"Pay for {part['words']} only: {inr(part['total'])}", True)] if part else []) + [send_back],
+                    email=email(ctx, f"Invoice {ref}: less arrived than you billed for", lines + [f"Please send a credit note for the difference, or replace the missing goods.{owed}"] + ([f"Our receipt is {got['id']}, dated {nice_date(got['date'])}."] if got else [])))
+    if i == "not_received":
+        return dict(headline="Waiting for the warehouse to count it", next=f"Nobody has counted {order['id']} yet, so nothing is paid. The app checks this invoice again by itself as soon as they do.",
+                    question=None, actions=[button("recheck", "Check again")], email=None)
+    if i == "irn_wrong":
+        sure = issue["result"] == "fail"
+        return dict(headline="The IRN belongs to another invoice" if sure else "The IRN doesn't match this invoice", next="Don't pay it. Ask the vendor for the registered invoice." if sure else "Check it with the vendor before anything is paid.",
+                    question=None if sure else "Has the vendor explained the IRN?", actions=[] if sure else [button("confirm", "Yes, continue"), button("reject", "No, send it back", True)],
+                    email=email(ctx, f"The IRN on invoice {ref} doesn't match", [f"We checked the IRN on invoice {ref}. {issue['text']}", "Please send the invoice exactly as it was registered on the e-invoice portal."]))
+    if i in ("tax_number", "our_gstin", "delivery_address", "irn_missing", "not_signed"):
+        heads = {"tax_number": "The vendor's GST number isn't on it" if not f["vendor_gstin"] else "The vendor's GST number doesn't match", "our_gstin": "Our GST number isn't on it" if not f.get("bill_to_gstin") else "It has the wrong GST number for us",
+                 "delivery_address": "It was delivered somewhere else", "irn_missing": "It has no IRN", "not_signed": "Nobody signed or stamped it"}
+        fix = {"tax_number": "with your registered GST number", "our_gstin": f"with our GST number, {COMPANY['gstin']}", "delivery_address": f"with our delivery address, {COMPANY['address']}, or tell us where the goods went",
+               "irn_missing": "with its IRN and QR code from the e-invoice portal", "not_signed": "with your signature or stamp"}
+        return dict(headline=heads[i], next="Ask the vendor for a corrected invoice.", question="Have you checked it, and is it fine to continue?",
+                    actions=[button("confirm", "Yes, continue"), button("reject", "No, send it back", True)],
+                    email=email(ctx, f"Please correct invoice {ref}", [f"Thank you for invoice {ref} for {total}. We can't process it yet. {issue['text']}", f"Please send it again {fix[i]}."]))
+    if i == "before_order":
+        return dict(headline="The invoice is older than the order", next="Ask the person who placed the order why it was written afterwards.", question="Was this work agreed before the order was written?",
+                    actions=[button("confirm", "Yes, continue"), button("reject", "No, send it back", True)],
+                    email=email(ctx, f"A question about the date on invoice {ref}", [issue["text"].replace("Work billed before it was ordered needs an explanation.", "").strip(), "Please check the date, or tell us who agreed the work before the order."]))
     if i == "order_confirm":
         return dict(
             headline=f"Probably for {order['id']}, but it has no order number", next="Confirm the match. The app then compares it with that order.",
@@ -117,7 +178,7 @@ def describe(issue, ctx):
                         f"We received invoice {ref} for {total}, but your account with us is on hold." + (f" {v['blocked_reason']}." if v.get("blocked_reason") else ""),
                         "Please send us an updated registration certificate. Once it's checked, we'll look at the invoice again."]))
     if i == "missing":
-        what = (issue["found"] or "").replace("Missing ", "") or "some details"
+        what = join_words(ctx.get("missing") or ["some details"])
         return dict(headline=f"It has no {what}", next="Ask the vendor for a complete invoice.", question="Do you have the missing details from somewhere else?",
                     actions=([button("confirm", "Yes, continue")] if f.get("total") and f.get("invoice_number") else []) + [button("reject", "No, send it back", True)],
                     email=email(ctx, "Your invoice is missing some details", [
@@ -159,36 +220,36 @@ def describe(issue, ctx):
 
 def approved(ctx, stages, person):
     f, v = ctx["fields"], ctx["vendor"]
-    part, due = ctx["resolved"].get("over_order") == "part" and part_payment(ctx), pay_by(f)
+    part, due = chosen_part(ctx), pay_by(f)
     amount = part["total"] if part else f["total"]
     account = f["bank_account"] if ctx["resolved"].get("bank_account") else (v.get("bank") or {}).get("account")
     texts = {c["id"]: c["text"] for s in stages for c in s["checks"] if c["result"] in ("pass", "note")}
     reasons = [stages[2]["summary"]] if stages[2]["status"] in ("pass", "note") and not ctx["resolved"].get("bank_account") else []
-    reasons += [texts[k] for k in ("order_confirm", "price", "over_order", "duplicate") if k in texts]
+    reasons += [texts[k] for k in ("order_confirm", "price", "over_order", "duplicate", "short_delivery") if k in texts]
     if ctx["resolved"].get("bank_account"):
         reasons.insert(0, "A person called the vendor and confirmed the new bank account.")
     if part:
-        reasons.insert(0, f"A person approved {plural(part['units'], part['unit'])}, which is all the order still covers.")
+        reasons.insert(0, f"A person approved paying for {part['words']}, {part['reason']}.")
     elif ctx["resolved"].get("over_order"):
         reasons.insert(0, "A person approved going past the order.")
-    others = [k for k in ctx["resolved"] if k not in ("bank_account", "over_order", "order_confirm")]
+    others = [k for k in ctx["resolved"] if k not in ("bank_account", "over_order", "order_confirm", "short_delivery")]
     if others:
         reasons.insert(0, "A person cleared: " + ", ".join(ISSUES.get(k, k).lower() for k in others) + ".")
-    order = ctx.get("order")
     note = None
     if part:
         note = email(ctx, f"We're paying part of invoice {f['invoice_number']}", [
-            f"We're paying {inr(part['total'])} for {plural(part['units'], part['unit'])} on invoice {f['invoice_number']}. That's everything {order['id']} still covers.",
-            "Please send a credit note for the rest, or the approval you were given for it."])
+            f"We're paying {inr(part['total'])} for {part['words']} on invoice {f['invoice_number']}. {part['why']}",
+            f"Please send a credit note for the other {inr(f['total'] - part['total'])}."])
     elif ctx.get("by_mail"):
         note = email(ctx, f"Invoice {f['invoice_number']} is approved", [
             f"Your invoice {f['invoice_number']} for {inr(amount)} is approved." + (f" We plan to pay it by {nice_date(due)}." if due else ""),
             f"The payment will go to your account {last4(account)}."])
     return dict(status="approved", issue=None, label="Approved in part" if part else "Approved",
-                headline=f"Ready to pay {inr(amount)}" + (f" for {plural(part['units'], part['unit'])}" if part else ""),
+                headline=f"Ready to pay {inr(amount)}" + (f" for {part['words']}" if part else ""),
                 next=f"Pay {v['name']}, account {last4(account)}, by {nice_date(due)}." if due else f"Pay {v['name']}, account {last4(account)}.",
-                reasons=reasons[:4], question=None, actions=[], email=note, by="person" if person else "app",
-                pay={"amount": amount, "net": part["net"] if part else ctx["net"], "units": part["units"] if part else ctx.get("quantity"), "by": due.isoformat() if due else None})
+                reasons=reasons[:5], question=None, actions=[], email=note, by="person" if person else "app",
+                pay={"amount": amount, "net": part["net"] if part else ctx["net"], "units": part["units"] if part else ctx.get("quantity"),
+                     "lines": part["lines"] if part else [{"item": k, "quantity": q} for k, q in (ctx.get("billed") or {}).items()], "by": due.isoformat() if due else None})
 
 
 def decide(ctx, stages):

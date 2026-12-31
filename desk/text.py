@@ -1,4 +1,5 @@
 """Small helpers for money, dates, names and comparing pieces of text."""
+import hashlib
 import math
 import re
 from datetime import date, datetime
@@ -107,6 +108,46 @@ def item_match(a, b):
     for w in small:
         hits += max((1.0 if w == other else SequenceMatcher(None, w, other).ratio() if min(len(w), len(other)) > 3 else 0.0) for other in big)
     return round(hits / len(small), 3)
+
+
+def gstin_ok(gstin):
+    """A real GST number ends in a check character that is worked out from the first 14."""
+    if not re.fullmatch(r"\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]", gstin or ""):
+        return False
+    signs, total = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", 0
+    for i, c in enumerate(gstin[:14]):
+        part = signs.index(c) * (1 + i % 2)
+        total += part // 36 + part % 36
+    return signs[(36 - total % 36) % 36] == gstin[14]
+
+
+def financial_year(day):
+    """India's financial year starts in April: 18 Dec 2026 is in 2026-27."""
+    start = day.year if day.month >= 4 else day.year - 1
+    return f"{start}-{(start + 1) % 100:02d}"
+
+
+def irn_for(gstin, day, number, kind="INV"):
+    """The code the government portal gives an invoice. It's a SHA-256 of four things: the vendor's GST number,
+    the financial year, the type of document and the invoice number. So anyone can work it out and compare."""
+    number = re.sub(r"^[0/\-]+", "", re.sub(r"\s+", "", str(number or "")).upper())
+    return hashlib.sha256(f"{gstin}{financial_year(day)}{kind}{number}".encode()).hexdigest()
+
+
+def unlike(a, b):
+    """How many characters differ between two codes of the same length. None when the lengths differ."""
+    return sum(x != y for x, y in zip(a, b)) if a and b and len(a) == len(b) else None
+
+
+def same_place(printed, ours):
+    """Is this our address? The PIN code must agree when one is printed, and enough of the words."""
+    pin = lambda t: re.search(r"(?<!\d)(\d{3})\s?(\d{3})(?!\d)", str(t or ""))
+    theirs, mine = pin(printed), pin(ours)
+    a, b = words_of(re.sub(r"(\d{3})\s(\d{3})(?!\d)", r"\1\2", str(printed or ""))), words_of(ours)
+    share = len(a & b) / len(b) if b else 0
+    if theirs and mine:
+        return theirs.groups() == mine.groups() and share >= 0.4
+    return share >= 0.5
 
 
 def close_numbers(a, b):

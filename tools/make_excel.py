@@ -51,19 +51,21 @@ def records():
     rows, n = [], 2
     for o in ORDERS:
         for l in o["lines"]:
-            rows.append([o["id"], NAME[o["vendor_id"]], l["item"], l["quantity"], l["unit"], l["unit_price"], f"=D{n}*F{n}", day(o["raised"]), o["status"], o["title"]])
+            rows.append([o["id"], NAME[o["vendor_id"]], l["item"], l["quantity"], l["unit"], l["unit_price"], f"=D{n}*F{n}", day(o["raised"]), o["status"], o["kind"], o["title"]])
             n += 1
-    table(ws, ["Order number", "Vendor", "Item", "Quantity", "Unit", "Unit price (INR)", "Line value (INR)", "Order date", "Status", "Title"], rows,
-          [14, 30, 42, 11, 9, 16, 16, 14, 10, 42], {"D": "#,##0", "F": "#,##0.00", "G": "#,##0.00"})
-    table(wb.create_sheet("Vendors"), ["Vendor", "Tax number", "Bank", "Bank account", "IFSC", "Contact", "Phone", "Email", "Status", "Why blocked", "Supplies", "Approved since"],
-          [[v["name"], v["gstin"], v["bank"]["name"], v["bank"]["account"], v["bank"]["ifsc"], v["contact"], v["phone"], v["email"], v["status"], v.get("blocked_reason"), v["supplies"], day(v["since"])] for v in VENDORS],
-          [30, 20, 26, 18, 15, 18, 20, 30, 11, 36, 24, 15])
+    table(ws, ["Order number", "Vendor", "Item", "Quantity", "Unit", "Unit price (INR)", "Line value (INR)", "Order date", "Status", "Goods or service", "Title"], rows,
+          [14, 30, 42, 11, 9, 16, 16, 14, 10, 12, 42], {"D": "#,##0", "F": "#,##0.00", "G": "#,##0.00"})
+    table(wb.create_sheet("Vendors"), ["Vendor", "GST number", "Needs an IRN", "Bank", "Bank account", "IFSC", "Contact", "Phone", "Email", "Status", "Why blocked", "Supplies", "Approved since"],
+          [[v["name"], v["gstin"], "yes" if v["e_invoice"] else "no", v["bank"]["name"], v["bank"]["account"], v["bank"]["ifsc"], v["contact"], v["phone"], v["email"], v["status"], v.get("blocked_reason"), v["supplies"], day(v["since"])] for v in VENDORS],
+          [30, 20, 11, 26, 18, 15, 18, 20, 30, 11, 36, 24, 15])
     table(wb.create_sheet("Paid invoices"), ["Invoice number", "Vendor", "Order number", "Invoice date", "Service month", "Quantity", "Before tax (INR)", "Total paid (INR)", "Paid on"],
           [[p["invoice_number"], NAME[p["vendor_id"]], p["po_id"], day(p["invoice_date"]), p["service_period"], p["quantity"], p["net"], p["total"], day(p["settled_on"])] for p in PAID],
           [18, 30, 14, 14, 18, 11, 17, 17, 14], {"F": "#,##0", "G": "#,##0.00", "H": "#,##0.00"})
     ws = wb.create_sheet("How to use")
     notes = ["How to use this sheet", "Edit any row in the first three tabs, then click Refresh in Invoice Desk. The app will match this sheet.",
              "Use one row per item. Repeat the order number when an order has more than one item.", "Status is open or closed for orders, and approved or blocked for vendors.",
+             "Goods are counted by the warehouse before an invoice is paid. Services, such as trucking and cleaning, are not.",
+             "Needs an IRN is yes for vendors with a yearly turnover above 5 crore rupees. Their invoices must carry the government's e-invoice code.",
              "Line value works itself out from quantity and unit price.", "To try it: change the quantity of PO-7002 from 12 to 13, refresh, and check the sample \"One trip too many\" again.",
              "Every company, person and bank account here is made up."]
     for i, text in enumerate(notes, 1):

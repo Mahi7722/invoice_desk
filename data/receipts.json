@@ -1,0 +1,14 @@
+[
+  { "id": "GRN-2987", "po_id": "PO-6988", "date": "2026-11-05", "by": "Ravi Kale", "note": null,
+    "lines": [{ "item": "5-ply corrugated carton, 12 x 10 x 8 in", "arrived": 3000, "damaged": 0 }] },
+  { "id": "GRN-3096", "po_id": "PO-7005", "date": "2026-12-17", "by": "Ravi Kale", "note": null,
+    "lines": [{ "item": "Festive carton sleeve, 4-colour print", "arrived": 10000, "damaged": 0 }] },
+  { "id": "GRN-3099", "po_id": "PO-7001", "date": "2026-12-18", "by": "Ravi Kale", "note": null,
+    "lines": [{ "item": "5-ply corrugated carton, 12 x 10 x 8 in", "arrived": 4000, "damaged": 0 },
+              { "item": "Printed label roll, 1000 labels", "arrived": 60, "damaged": 0 }] },
+  { "id": "GRN-3102", "po_id": "PO-7003", "date": "2026-12-21", "by": "Sunita More", "note": null,
+    "lines": [{ "item": "Conveyor motor, 2 HP", "arrived": 2, "damaged": 0 },
+              { "item": "Bearing set 6205", "arrived": 10, "damaged": 0 }] },
+  { "id": "GRN-3105", "po_id": "PO-7007", "date": "2026-12-24", "by": "Ravi Kale", "note": "One crate fell while unloading. 3 cartons short.",
+    "lines": [{ "item": "Glass jar with lid, 350 ml", "arrived": 4850, "damaged": 110 }] }
+]

@@ -7,14 +7,15 @@ import { lines } from "/js/run.js";
 const LIMIT = 4 * 1024 * 1024, EVERY = 30_000;
 const STEPS = [
   ["Read", "Gemini turns the PDF or photo into plain fields. This is the only step that uses AI."],
-  ["Check the invoice", "Is anything missing, and do the sums add up?"],
-  ["Check the vendor", "Are they approved, and is it the bank account we know?"],
-  ["Find the order", "By its number, or by items and amount when there's no number."],
+  ["Check the invoice", "Is it complete, is it ours, and do the sums add up?"],
+  ["Check the vendor", "Are they approved? Do the GST number, IRN and bank account match?"],
+  ["Find the order", "By its number, or by items and amount. It must be older than the invoice."],
   ["Compare", "Is it a repeat? Does it fit what's left on the order?"],
+  ["Check the delivery", "Did the warehouse count as many as they billed for?"],
   ["Decide", "Approve, ask a person, or reject, with the reasons."],
 ];
-const STAGE_KEYS = ["read", "invoice", "vendor", "order", "compare", "decide"];
-const DOING = ["Reading", "Checking the sums", "Checking the vendor", "Finding the order", "Comparing", "Deciding"];
+const STAGE_KEYS = ["read", "invoice", "vendor", "order", "compare", "delivery", "decide"];
+const DOING = ["Reading", "Checking the sums", "Checking the vendor", "Finding the order", "Comparing", "Checking the delivery", "Deciding"];
 const STAMP = { approved: ["APPROVED", INK.green], review: ["NEEDS REVIEW", INK.amber], rejected: ["REJECTED", INK.red] };
 const LEAN = [[-9, 2, 20], [6, 92, 4], [-3, 44, 34], [3, 60, 14]];
 
@@ -71,15 +72,15 @@ export class Today {
     this.buttons = h("div", { class: "row" });
     this.post = h("div", { class: "post" });
     this.list = h("section", { class: "docket", "aria-label": "Inbox" });
-    this.figures = h("dl", { class: "figs four" });
+    this.figures = h("dl", { class: "figs five" });
     swap(this.root,
       h("section", { class: "blotter" }, h("div", { class: "wrap" }, this.stack, h("div", { class: "words" }, this.title, this.line, this.warning, this.buttons, this.post), this.chooser)),
       h("div", { class: "wrap today" }, this.list, this.figures,
-        this.samples = h("section", { class: "samples" }, h("h2", {}, "Try a tricky one"), h("p", { class: "soft", style: { marginTop: "4px" } }, "Six ready-made invoices. Two are normal and four are the kind that catch people out."),
+        this.samples = h("section", { class: "samples" }, h("h2", {}, "Try a tricky one"), h("p", { class: "soft", style: { marginTop: "4px" } }, "Eight ready-made invoices. Two are normal and six are the kind that catch people out."),
           h("div", { class: "sheets" }, this.state.samples.map((s) => h("button", { class: "pick", type: "button", onclick: () => this.begin({ sample: s.id }) },
             h("span", { class: "paper" }, h("img", { src: `/thumbs/${s.id}.webp`, alt: "", width: 560, height: 792, loading: "lazy" })), h("strong", {}, s.title), h("span", { class: "about" }, s.about), h("span", { class: "kind" }, s.kind))))),
         h("section", { class: "how" }, h("h2", {}, "The AI reads. Fixed rules decide."),
-          h("p", { class: "soft", style: { marginTop: "4px", maxWidth: "70ch" } }, `Each invoice sent to ${this.state.company.short_name} goes through six steps. The same details always get the same answer, and you can open any step to see why.`),
+          h("p", { class: "soft", style: { marginTop: "4px", maxWidth: "70ch" } }, `Each invoice sent to ${this.state.company.short_name} goes through seven steps. The same details always get the same answer, and you can open any step to see why.`),
           h("ol", { class: "steps" }, STEPS.map(([t, d], i) => h("li", {}, h("h3", {}, `${i + 1}. ${t}`), h("p", {}, d)))))));
     this.#dropAnywhere();
   }
@@ -87,7 +88,7 @@ export class Today {
   #isNew(item) { return !this.state.since || item.found_at > this.state.since; }
 
   #draw() {
-    const { inbox, waiting, owed, paid, records } = this.data;
+    const { inbox, waiting, counting, owed, paid, records } = this.data;
     const fresh = inbox.waiting.filter((i) => this.#isNew(i)), older = inbox.waiting.length - fresh.length, all = inbox.waiting.length, tidy = this.results.size && !all;
     const answers = waiting.count ? `${many(waiting.count, "invoice is", "invoices are")} waiting for your answer.` : "";
     let title, line;
@@ -126,6 +127,7 @@ export class Today {
     const figure = (label, value, small, link) => h("div", {}, h("dt", {}, label), h("dd", {}, value, h("small", {}, link ? h("a", { href: link }, small) : small)));
     swap(this.figures,
       figure("Waiting for your answer", waiting.count, waiting.count ? `${inr(waiting.total)} on hold` : "Nothing right now", waiting.count ? "#/dashboard/review" : null),
+      figure("Waiting for the warehouse", counting.count, counting.count ? `${inr(counting.total)} not counted yet` : "Nothing right now", counting.count ? "#/dashboard/counting" : null),
       figure("Approved, not paid yet", owed.count, owed.count ? `${inr(owed.total)}${owed.rows[0].pay_by ? `, next due ${shortDay(owed.rows[0].pay_by)}` : ""}` : "Nothing to pay", owed.count ? "#/dashboard/owed" : null),
       figure("Paid", paid.count, paid.count ? `${shortInr(paid.total)} so far` : "Nothing yet", paid.count ? "#/dashboard/paid" : null),
       figure("Company records", `${records.orders} orders`, `${records.source.name}${records.source.added?.length ? " and your changes" : ""}${records.updated_at ? `, updated ${ago(records.updated_at)}` : ""}`, "#/records"));
@@ -211,7 +213,7 @@ export class Today {
         if (step.event === "stage") r.dots.children[i].className = step.stage.status;
         if (step.event === "decision") {
           const d = step.run.decision;
-          r.dots.children[5].className = { approved: "pass", review: "review", rejected: "fail" }[d.status];
+          r.dots.lastElementChild.className = { approved: "pass", review: "review", rejected: "fail" }[d.status];
           await wait(250);
           this.results.set(item.id, { status: d.status, run_id: step.run.id });
           this.#stampPaper(item, d.status);

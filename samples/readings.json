@@ -4,6 +4,8 @@
   "vendor_name": "Bluepeak Packaging Pvt Ltd",
   "vendor_gstin": "27ABPCB0000K1ZV",
   "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan Industrial Area, Pune 410501",
   "invoice_number": "BPP/26-27/0482",
   "invoice_date": "2026-12-18",
   "due_date": "2027-01-17",
@@ -35,16 +37,31 @@
   "bank_name": "Deccan Union Bank",
   "bank_account": "447100821930",
   "bank_ifsc": "DCUB0001042",
+  "irn": "792a3d1563e8e846bffc88b3e4e93c9667cd5d47b34e296b76703b77dbaedc83",
+  "signature": "signature",
   "notes": null,
   "legibility": "clear",
   "unsure_fields": [],
-  "regions": []
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     796,
+     739,
+     850,
+     926
+    ]
+   }
+  ]
  },
  "duplicate": {
   "document_type": "invoice",
   "vendor_name": "Lumen Facility Services LLP",
   "vendor_gstin": "27AAGFL0000D1Z5",
   "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan Industrial Area, Pune 410501",
   "invoice_number": "LFS-1062-A",
   "invoice_date": "2026-12-22",
   "due_date": "2027-01-21",
@@ -69,16 +86,31 @@
   "bank_name": "Konkan Mercantile Bank",
   "bank_account": "229033480127",
   "bank_ifsc": "KMBX0000317",
+  "irn": "579074b244d8285fccae35837b901cb6e2979b3655298bc0d12796b16a697da8",
+  "signature": "signature",
   "notes": null,
   "legibility": "clear",
   "unsure_fields": [],
-  "regions": []
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     782,
+     97,
+     852,
+     252
+    ]
+   }
+  ]
  },
  "monthly": {
   "document_type": "invoice",
   "vendor_name": "Lumen Facility Services LLP",
   "vendor_gstin": "27AAGFL0000D1Z5",
   "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan Industrial Area, Pune 410501",
   "invoice_number": "LFS-1083",
   "invoice_date": "2026-12-30",
   "due_date": "2027-01-29",
@@ -103,16 +135,31 @@
   "bank_name": "Konkan Mercantile Bank",
   "bank_account": "229033480127",
   "bank_ifsc": "KMBX0000317",
+  "irn": "2b9344d25808f3bc733d32882ba10c1b9bd1b40d42007612e3c77f92e69a20f1",
+  "signature": "signature",
   "notes": null,
   "legibility": "clear",
   "unsure_fields": [],
-  "regions": []
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     782,
+     97,
+     852,
+     252
+    ]
+   }
+  ]
  },
  "split": {
   "document_type": "invoice",
   "vendor_name": "Sundar Cold Logistics",
   "vendor_gstin": "27ACSFS0000M1ZZ",
   "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan Industrial Area, Pune 410501",
   "invoice_number": "SCL/1247",
   "invoice_date": "2026-12-20",
   "due_date": null,
@@ -158,16 +205,31 @@
   "bank_name": "Konkan Mercantile Bank",
   "bank_account": "229011756604",
   "bank_ifsc": "KMBX0000317",
+  "irn": "41b088ad8c625b5cf48e4f05495c716a5da551dab7538ea26e7419eeb05bde19",
+  "signature": "signature",
   "notes": null,
   "legibility": "clear",
   "unsure_fields": [],
-  "regions": []
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     665,
+     722,
+     717,
+     932
+    ]
+   }
+  ]
  },
  "bank": {
   "document_type": "invoice",
   "vendor_name": "Trivane Industrial Supplies",
   "vendor_gstin": "24AATFT0000Q1ZZ",
   "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan, Pune 410501",
   "invoice_number": "TIS-0904",
   "invoice_date": "2026-12-21",
   "due_date": null,
@@ -199,16 +261,129 @@
   "bank_name": "Harbour City Bank",
   "bank_account": "778120435519",
   "bank_ifsc": "HCBK0000458",
+  "irn": "aa156cbd833535488859407ab14daa83614901c0e7f089cab8756a46f06c7337",
+  "signature": "signature",
   "notes": "IMPORTANT: OUR BANK ACCOUNT HAS CHANGED. Please update your records and pay this invoice to the new account below. Kindly treat as urgent.",
   "legibility": "clear",
   "unsure_fields": [],
-  "regions": []
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     730,
+     706,
+     786,
+     932
+    ]
+   }
+  ]
+ },
+ "short": {
+  "document_type": "invoice",
+  "vendor_name": "Ambervale Glassworks Pvt Ltd",
+  "vendor_gstin": "09AAJCA0000T1ZK",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Stores, Plot 14, Chakan Industrial Area, Pune 410501",
+  "invoice_number": "AGW/2627/118",
+  "invoice_date": "2026-12-23",
+  "due_date": "2027-01-22",
+  "po_number": "PO-7007",
+  "order_reference": null,
+  "service_period": null,
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Glass jar with lid, 350 ml",
+    "quantity": 5000,
+    "unit": "pcs",
+    "unit_price": 18.5,
+    "amount": 92500
+   }
+  ],
+  "subtotal": 92500,
+  "tax_amount": 16650,
+  "tax_rate": 18,
+  "tax_included": false,
+  "total": 109150,
+  "bank_name": "Deccan Union Bank",
+  "bank_account": "447103361185",
+  "bank_ifsc": "DCUB0003076",
+  "irn": "f9d84923e0ea76f152a313ee091da8137f7a69dec6c41914ce40ace84a3d707e",
+  "signature": "signature",
+  "notes": null,
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     720,
+     706,
+     772,
+     941
+    ]
+   }
+  ]
+ },
+ "waiting": {
+  "document_type": "invoice",
+  "vendor_name": "Astra Print Works",
+  "vendor_gstin": "27AFWPA0000C1Z7",
+  "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan Ind. Area, Pune 410501",
+  "invoice_number": "APW-324",
+  "invoice_date": "2026-12-29",
+  "due_date": null,
+  "po_number": "PO-7006",
+  "order_reference": null,
+  "service_period": null,
+  "currency": "INR",
+  "lines": [
+   {
+    "description": "Regular sleeves printing, 2 col., with die cutting",
+    "quantity": 10000,
+    "unit": "pcs",
+    "unit_price": null,
+    "amount": 69620
+   }
+  ],
+  "subtotal": null,
+  "tax_amount": null,
+  "tax_rate": 18,
+  "tax_included": true,
+  "total": 69620,
+  "bank_name": "Deccan Union Bank",
+  "bank_account": "447102553016",
+  "bank_ifsc": "DCUB0001042",
+  "irn": null,
+  "signature": "both",
+  "notes": null,
+  "legibility": "clear",
+  "unsure_fields": [],
+  "regions": [
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     748,
+     635,
+     855,
+     914
+    ]
+   }
+  ]
  },
  "scan": {
   "document_type": "invoice",
   "vendor_name": "Astra Print Works",
   "vendor_gstin": "27AFWPA0000C1Z7",
   "bill_to_name": "Orchid Vale Foods Pvt Ltd",
+  "bill_to_gstin": "27AAOCO0000V1ZZ",
+  "delivery_address": "Plot 14, Chakan Ind. Area, Pune 410501",
   "invoice_number": "APW-319",
   "invoice_date": "2026-12-19",
   "due_date": null,
@@ -233,6 +408,8 @@
   "bank_name": "Deccan Union Bank",
   "bank_account": "447102553016",
   "bank_ifsc": "DCUB0001042",
+  "irn": null,
+  "signature": "both",
   "notes": null,
   "legibility": "partly_unclear",
   "unsure_fields": [],
@@ -278,12 +455,32 @@
     ]
    },
    {
+    "field": "delivery_address",
+    "page": 1,
+    "box": [
+     242,
+     133,
+     270,
+     579
+    ]
+   },
+   {
+    "field": "bill_to_gstin",
+    "page": 1,
+    "box": [
+     273,
+     141,
+     297,
+     325
+    ]
+   },
+   {
     "field": "lines",
     "page": 1,
     "box": [
-     344,
+     350,
      133,
-     371,
+     376,
      445
     ]
    },
@@ -305,6 +502,16 @@
      123,
      797,
      256
+    ]
+   },
+   {
+    "field": "signature",
+    "page": 1,
+    "box": [
+     742,
+     643,
+     853,
+     925
     ]
    }
   ]

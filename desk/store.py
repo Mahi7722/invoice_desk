@@ -142,10 +142,10 @@ class History:
 
     # Readings, keyed by the file's fingerprint
     def remember_reading(self, mark, fields):
-        self._safe(("SET", PREFIX + "reading:" + mark, json.dumps(fields, ensure_ascii=False), "EX", READING_LIFE))
+        self._safe(("SET", PREFIX + "reading2:" + mark, json.dumps(fields, ensure_ascii=False), "EX", READING_LIFE))
 
     def earlier_reading(self, mark):
-        body = self._safe(("GET", PREFIX + "reading:" + mark))[0]
+        body = self._safe(("GET", PREFIX + "reading2:" + mark))[0]
         return json.loads(body) if body else None
 
     # Approved uploads join the ledger, so uploading the same invoice twice is caught

@@ -1,5 +1,6 @@
 """Checks who may open what, and what the helper answers, without the AI or the internet.
 Run:  python tests/test_logins_and_helper.py"""
+import json
 import sys
 from pathlib import Path
 
@@ -35,6 +36,17 @@ def test_doors():
     board = stores.get("/api/warehouse").get_data(as_text=True)
     assert "price" not in board and "\u20b9" not in board and "total" not in board
     print("ok   the Warehouse sees no money")
+
+
+def test_start_fresh():
+    """Start fresh leaves nothing of the old runs behind."""
+    finance = visitor("finance")
+    lines = finance.post("/api/runs", data={"sample": "monthly"}).get_data(as_text=True).strip().split("\n")
+    run_id = json.loads(lines[-1])["run"]["id"]
+    assert finance.get(f"/api/runs/{run_id}").status_code == 200
+    finance.post("/api/runs/clear")
+    assert finance.get("/api/runs").get_json()["runs"] == [] and finance.get(f"/api/runs/{run_id}").status_code == 404
+    print("ok   Start fresh removes the runs for good")
 
 
 def test_received_column():

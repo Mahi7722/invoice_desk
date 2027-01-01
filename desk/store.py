@@ -123,7 +123,9 @@ class History:
         return json.loads(body) if body else None
 
     def clear_runs(self):
-        self._safe(("DEL", PREFIX + "summaries"), ("DEL", PREFIX + "ledger"))
+        """Forget every run for good: the lists, the full copies and the uploaded files."""
+        each = [("DEL", f"{PREFIX}{kind}:{row['id']}") for row in self.summaries() for kind in ("run", "file")]
+        self._safe(("DEL", PREFIX + "summaries"), ("DEL", PREFIX + "ledger"), *each)
 
     def summaries(self):
         rows = self._safe(("HVALS", PREFIX + "summaries"))[0] or []

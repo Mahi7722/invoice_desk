@@ -84,8 +84,65 @@ def test_words_stay_words():
     print("ok   text from an invoice can't become a formula, and other currencies stay out of the rupee totals")
 
 
+def test_one_invoice_counts_once():
+    """Checking an invoice again must not add its money a second time, anywhere."""
+    finance = visitor("finance")
+    finance.post("/api/runs/clear")
+    for sample in ("clean", "duplicate", "clean", "duplicate", "clean", "short"):
+        check(finance, sample)
+    runs, today = finance.get("/api/runs").get_json()["runs"], finance.get("/api/today").get_json()
+    assert len(runs) == 6 and sum(not r["again"] for r in runs) == 3, [(r["invoice_number"], r["again"]) for r in runs]
+    assert (today["owed"]["count"], today["owed"]["total"], today["waiting"]["count"], today["checked"]) == (1, 237534, 1, 3), today
+    rows, book, _ = download(finance)
+    assert len(rows) == 6 and sum(r["Amount to pay"] or 0 for r in rows) == 237534 and book["Summary"]["B11"].value == 3, rows
+    assert len(download(finance, "?show=owed")[0]) == 1 and len(download(finance, "?show=rejected")[0]) == 1
+    said = finance.post("/api/ask", json={"question": "what do we still have to pay?"}).get_json()
+    assert said["text"].startswith("1 invoice is approved but not paid yet") and len(said["cards"]) == 1, said
+    # Once it's paid, checking it again doesn't make it due again.
+    newest = next(r for r in finance.get("/api/runs").get_json()["runs"] if r["status"] == "approved")
+    assert finance.post(f"/api/runs/{newest['id']}/paid", json={"paid_on": date.today().isoformat()}).status_code == 200
+    check(finance, "clean")
+    today = finance.get("/api/today").get_json()
+    assert (today["owed"]["count"], today["paid"]["count"], today["paid"]["total"]) == (0, 1, 237534), today
+    assert all(r["again"] for r in finance.get("/api/runs").get_json()["runs"] if r["status"] == "approved" and not r["paid_on"])
+    print("ok   an invoice that's checked five times is counted once")
+
+
+def test_a_repeat_we_caught_still_counts():
+    from desk.store import count_once
+    row = lambda n, at, status, issue=None, source="upload", paid_on=None: {"id": str(n), "at": f"2027-01-01T10:0{at}:00+00:00", "vendor": "A Ltd", "invoice_number": "A-1", "status": status, "issue": issue, "source": source, "paid_on": paid_on}
+    kept = lambda rows: [r["id"] for r in count_once(rows) if not r["again"]]
+    assert kept([row(2, 2, "rejected", "duplicate"), row(1, 1, "approved")]) == ["2", "1"]  # One to pay, and one repeat we stopped.
+    assert kept([row(2, 2, "approved", source="sample"), row(1, 1, "approved")]) == ["1"]   # The emailed or uploaded one is the real one.
+    assert kept([row(2, 2, "review"), row(1, 1, "review")]) == ["2"]
+    assert kept([{**row(2, 2, "review"), "invoice_number": None}, {**row(1, 1, "review"), "invoice_number": None}]) == ["2", "1"]  # No number, so we can't say they're the same.
+    print("ok   a repeat that was caught is still shown as held back")
+
+
+def test_a_stuck_database_call_is_tried_again():
+    import requests
+    from desk.store import UpstashBox
+
+    class Line:
+        headers, calls = {}, 0
+        def post(self, *_, **__):
+            self.calls += 1
+            if self.calls == 1:
+                raise requests.ReadTimeout("dead connection")
+            answer = requests.Response()
+            answer.status_code, answer._content = 200, b'[{"result": "kept"}]'
+            return answer
+        def close(self):
+            self.closed = True
+
+    box = UpstashBox("https://database.test", "x")
+    box.session = Line()
+    assert box.run(("GET", "a")) == ["kept"] and box.session.calls == 2 and box.session.closed
+    print("ok   a stuck database call is tried again on a new connection")
+
+
 if __name__ == "__main__":
-    test_who_may_export()
-    test_what_is_in_it()
-    test_words_stay_words()
+    for name, test in list(globals().items()):
+        if name.startswith("test_") and callable(test):
+            test()
     print("All good.")

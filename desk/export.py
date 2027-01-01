@@ -28,7 +28,7 @@ def pick(runs, show="all", words=""):
     """The same filters as the buttons and the search box on the dashboard."""
     tests = {"review": lambda r: decision_of(r) == "review", "counting": lambda r: decision_of(r) == "counting", "rejected": lambda r: r["status"] == "rejected",
              "owed": lambda r: r["status"] == "approved" and not r.get("paid_on"), "paid": lambda r: r["status"] == "approved" and r.get("paid_on")}
-    rows = [r for r in runs if show not in tests or tests[show](r)]
+    rows = [r for r in runs if show not in tests or (tests[show](r) and not r.get("again"))]
     words = str(words or "").strip().lower()
     if words:
         rows = [r for r in rows if words in " ".join(str(r.get(k) or "") for k in ("vendor", "invoice_number", "name", "from")).lower()]
@@ -65,11 +65,8 @@ def _header(sheet, row, titles, numbers=()):
 
 
 def _reason(run):
-    if run["status"] != "approved":
-        return run["label"]
-    if run["by"] != "person":
-        return "Every check passed"
-    return "Part paid, by a person" if run["label"] == "Approved in part" else "Cleared by a person"
+    why = run["label"] if run["status"] != "approved" else "Every check passed" if run["by"] != "person" else "Part paid, by a person" if run["label"] == "Approved in part" else "Cleared by a person"
+    return why + {"later": " (checked again later)", "before": " (checked before)"}.get(run.get("again"), "")
 
 
 def workbook(rows, show="all", words="", now=None):
@@ -95,8 +92,9 @@ def workbook(rows, show="all", words="", now=None):
         _put(sheet, n, 6, r.get("currency") or "INR")
         _put(sheet, n, 7, word, bold=True, color=colour)
         _put(sheet, n, 8, _reason(r))
-        _put(sheet, n, 9, r.get("paid") if r["status"] == "approved" else None, money)
-        _put(sheet, n, 10, _day(r.get("pay_by")) if r["status"] == "approved" else None, DAY)
+        counts = r["status"] == "approved" and not r.get("again")  # An invoice that was checked twice is still paid once.
+        _put(sheet, n, 9, r.get("paid") if counts else None, money)
+        _put(sheet, n, 10, _day(r.get("pay_by")) if counts else None, DAY)
         _put(sheet, n, 11, _day(r.get("paid_on")), DAY)
         _put(sheet, n, 12, r.get("reference"))
         _put(sheet, n, 13, came)
@@ -128,7 +126,7 @@ def _summary(sheet, rows, show, words, now):
         _put(sheet, n, 2, len(part))
         _put(sheet, n, 3, add(part, key), RUPEES)
     _put(sheet, 11, 1, "All invoices", bold=True)
-    _put(sheet, 11, 2, len(rows), bold=True)
+    _put(sheet, 11, 2, sum(not r.get("again") for r in rows), bold=True)
     for i in (1, 2, 3):
         sheet.cell(row=11, column=i).border = Border(top=Side(style="thin", color="1C4A41"))
 

@@ -116,12 +116,12 @@ def about_order(order, book, ledger, receipts, runs, role):
     else:
         items, mine = warehouse.counted(order, receipts)
         parts.append("The warehouse counted " + ", ".join(f"{number(items[line['item']]['good'])} of {plural(line['quantity'], line['unit'])}" for line in order["lines"][:3]) + " in good condition." if mine else "The warehouse hasn't counted anything for it yet.")
-    cards = [_card(order["id"], order["title"], f"#/records/orders/{order['id']}")] + [run_card(r) for r in runs if r.get("order") == order["id"]] if role == "finance" else []
+    cards = [_card(order["id"], order["title"], f"#/records/orders/{order['id']}")] + [run_card(r) for r in runs if r.get("order") == order["id"] and not r.get("again")] if role == "finance" else []
     return _answer(" ".join(parts), cards)
 
 
 def about_vendor(vendor, runs, book):
-    mine = [r for r in runs if r["vendor"] == vendor["name"]]
+    mine = [r for r in runs if r["vendor"] == vendor["name"] and not r.get("again")]
     owed = [r for r in mine if STATE["to_pay"](r)]
     text = f"{vendor['name']} " + (f"supplies {vendor['supplies'].lower()} and " if vendor.get("supplies") else "") + ("is an approved vendor." if vendor["status"] == "approved" else f"is blocked: {vendor.get('blocked_reason') or 'no reason given'}.")
     text += f" {len(mine)} of their invoices {'was' if len(mine) == 1 else 'were'} checked here" + (f", and {inr(sum(r['paid'] or 0 for r in owed))} is left to pay." if owed else ".") if mine else " None of their invoices were checked here yet."
@@ -129,7 +129,7 @@ def about_vendor(vendor, runs, book):
 
 
 def about_list(status, runs, vendor=None):
-    hits = [r for r in runs if STATE[status](r) and (not vendor or r["vendor"] == vendor["name"])]
+    hits = [r for r in runs if STATE[status](r) and not r.get("again") and (not vendor or r["vendor"] == vendor["name"])]
     whose = f" from {vendor['name']}" if vendor else ""
     page = {"needs_answer": "review", "waiting_for_warehouse": "counting", "to_pay": "owed", "paid": "paid", "rejected": "rejected"}.get(status, "")
     go = {"label": "Open the dashboard", "link": f"#/dashboard/{page}" if page else "#/dashboard"}

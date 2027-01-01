@@ -1,6 +1,7 @@
 """Where past runs are kept: Upstash Redis when it is connected, otherwise this server's memory."""
 import json
 import os
+import re
 import threading
 
 import requests
@@ -59,13 +60,34 @@ class UpstashBox:
         self.session.headers["Authorization"] = f"Bearer {token}"
 
     def run(self, *commands):
-        r = self.session.post(f"{self.url}/pipeline", json=[list(c) for c in commands], timeout=8)
+        for patience in (4, 8):  # A server that was asleep can hold a dead connection. Then try again on a new one. Doing any of these twice is harmless.
+            try:
+                r = self.session.post(f"{self.url}/pipeline", json=[list(c) for c in commands], timeout=(3, patience))
+                break
+            except (requests.ConnectionError, requests.Timeout):
+                self.session.close()
+                if patience == 8:
+                    raise
         r.raise_for_status()
         answers = r.json()
         for a in answers:
             if a.get("error"):
                 raise RuntimeError(a["error"])
         return [a.get("result") for a in answers]
+
+
+def count_once(rows):
+    """One invoice can be checked several times, but its money must be counted once. So one check counts, and the others get a note.
+    The one that counts is the paid one, or else one approved from an email or an upload, or else the latest."""
+    weight = lambda r: 2 if r.get("paid_on") else int(r["status"] == "approved" and r.get("source") != "sample")
+    best, keys = {}, []
+    for r in rows:  # Newest first.
+        number = re.sub(r"[^A-Z0-9]", "", str(r.get("invoice_number") or "").upper())
+        # A repeat that was caught is its own case: it's money we didn't pay twice.
+        keys.append((str(r.get("vendor") or "").lower(), number, r.get("issue") == "duplicate") if number else r["id"])
+        if keys[-1] not in best or weight(r) > weight(best[keys[-1]]):
+            best[keys[-1]] = r
+    return [{**r, "again": None if best[k] is r else "later" if best[k]["at"] >= r["at"] else "before"} for r, k in zip(rows, keys)]
 
 
 class History:
@@ -129,7 +151,7 @@ class History:
 
     def summaries(self):
         rows = self._safe(("HVALS", PREFIX + "summaries"))[0] or []
-        return sorted((json.loads(r) for r in rows), key=lambda r: r["at"], reverse=True)
+        return count_once(sorted((json.loads(r) for r in rows), key=lambda r: r["at"], reverse=True))
 
     # Uploaded files, so an old run can show its invoice again
     def save_file(self, run_id, mime, encoded):

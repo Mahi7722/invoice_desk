@@ -105,9 +105,15 @@ export const seconds = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : ms 
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const wait = (ms) => new Promise((done) => setTimeout(done, calm() ? 0 : ms));
 
+let opening = 0;
 export async function getJSON(url, options) {
   let r;
-  try { r = await fetch(url, options); } catch { throw new Error("Can't reach the server. Check your connection and try again."); }
+  // On a slow connection, a thin moving line under the menu shows that the page is on its way.
+  const page = /^\/api\/(today|runs|records|warehouse)/.test(url) && !options, line = page && setTimeout(() => document.body.classList.add("loading"), 450);
+  if (page) opening += 1;
+  try { r = await fetch(url, options); } catch { throw new Error("Can't reach the server. Check your connection and try again."); } finally {
+    if (page) { clearTimeout(line); opening -= 1; if (!opening) document.body.classList.remove("loading"); }
+  }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(body.error || "The server didn't answer properly. Try again."), { status: r.status });
   return body;

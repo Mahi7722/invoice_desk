@@ -176,7 +176,7 @@ def records_brief(book):
 
 @app.get("/api/today")
 def today():
-    runs, book = history.summaries(), Book.current(history)
+    runs, book = [r for r in history.summaries() if not r["again"]], Book.current(history)
     waiting = [r for r in runs if r["status"] == "review" and r["issue"] != "not_received"]
     counting = [r for r in runs if r["status"] == "review" and r["issue"] == "not_received"]
     owed = sorted((r for r in runs if r["status"] == "approved" and not r.get("paid_on")), key=lambda r: r.get("pay_by") or "9999")

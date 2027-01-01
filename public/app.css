@@ -73,6 +73,8 @@ button { cursor: pointer; }
 
 /* Top bar */
 .bar { position: sticky; top: 0; z-index: 20; height: var(--bar); background: var(--paper); border-bottom: 1px solid var(--rule); }
+.loading .bar::after { content: ""; position: absolute; left: 0; bottom: -2px; width: 26%; height: 3px; background: var(--stamp); animation: along 1s ease-in-out infinite alternate; }
+@keyframes along { to { left: 74%; } }
 .bar .wrap { height: 100%; max-width: none; padding: 0 28px; display: flex; align-items: center; gap: 36px; }
 .brand { font: 650 20px/1 var(--title); color: var(--ink); text-decoration: none; }
 .bar nav { display: flex; gap: 26px; height: 100%; }

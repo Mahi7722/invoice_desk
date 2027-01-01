@@ -164,16 +164,22 @@ def about_help(topic, address, role):
 
 
 # ---- Understanding the question ------------------------------------------------------------------------------
+def spellings(question):
+    """Every one to four words in a row, as letters and digits only. So "lfs 1062-A" means LFS-1062-A, but "LFS-1062 already" doesn't."""
+    words = question.split()
+    return {squash(" ".join(words[i:j])) for i in range(len(words)) for j in range(i + 1, min(i + 4, len(words)) + 1) if words[j - 1] != "a"}
+
+
 def spotted(question, runs, book, ledger):
     """A number we know is the clearest question of all, so it needs no AI."""
-    flat, numbers = squash(question), set(re.findall(r"\d{3,}", question))
-    order = next((o for o in book.orders if squash(o["id"]) in flat or re.sub(r"\D", "", o["id"]) in numbers), None)
+    typed, numbers = spellings(question), set(re.findall(r"\d{3,}", question))
+    order = next((o for o in book.orders if squash(o["id"]) in typed or re.sub(r"\D", "", o["id"]) in numbers), None)
     if order:
         return "order", order
     known = {r["invoice_number"] for r in runs if r["invoice_number"]} | {e["invoice_number"] for e in ledger}
-    exact = [n for n in known if len(squash(n)) >= 4 and squash(n) in flat]
-    loose = [n for n in known if numbers & {part for part in re.findall(r"\d{3,}", n)}]
-    pick = max(exact, key=len, default=None) or (loose[0] if loose else None)
+    exact = [n for n in known if len(squash(n)) >= 4 and squash(n) in typed]
+    loose = [n for n in known if numbers & set(re.findall(r"\d{3,}", n))]
+    pick = max(exact, key=len, default=None) or min(loose, key=lambda n: (len(n), n), default=None)
     return ("invoice", pick) if pick else (None, None)
 
 
@@ -252,6 +258,11 @@ def _look_up(got, runs, book, ledger, receipts, role, address):
         return about_deliveries(book, receipts, runs, role, vendor) if vendor else _answer("Only Finance can see invoices and payments. I can help you with deliveries.") if wants in ("invoice", "list", "vendor") else None
     if got.get("invoice_number"):
         return about_invoice(got["invoice_number"], runs, book, ledger) or _answer(f"I couldn't find invoice {str(got['invoice_number'])[:40]}. It hasn't been checked here, and it isn't in the paid list.")
+    if wants == "invoice" and vendor:  # "Why was the cleaning bill rejected?" gives the vendor, not the number.
+        theirs = [r for r in runs if r["vendor"] == vendor["name"]]
+        meant = {r["invoice_number"] for r in theirs if STATE[status](r)} or {r["invoice_number"] for r in theirs}
+        if len(meant) == 1:
+            return about_invoice(meant.pop(), runs, book, ledger) or about_vendor(vendor, runs, book)
     if wants == "list" or (vendor and status != "any"):
         return about_list(status, runs, vendor)
     if vendor:

@@ -105,6 +105,10 @@ The rules are in [`desk/rules.py`](desk/rules.py) and on the Records page. They 
 - Samples ignore earlier runs, so a demo gives the same answer twice. Emailed and uploaded invoices do see earlier ones, so repeats are caught.
 - "Mark as paid" records a payment. The app never moves money.
 
+## Export to Excel
+
+The button on the dashboard downloads the rows on screen, so "To pay" first and "Export" second gives a payment list. Dates are real dates and amounts are real numbers. Text from an invoice is always stored as text, so a vendor name that starts with `=` can't run as a formula.
+
 ## The helper
 
 "Ask" on the right edge finds an invoice, an order, a vendor or a page. The AI only works out what the question means. Plain code looks the answer up, so the numbers come from the records. It can't approve, pay or change anything.
@@ -125,13 +129,14 @@ Free AI limits are small, so there are fallbacks: other Gemini models, then an e
 | `desk/warehouse.py` | What arrived and what was damaged |
 | `desk/people.py` | The two logins |
 | `desk/helper.py` | Answers questions from the records |
+| `desk/export.py` | The dashboard's rows as an Excel file |
 | `desk/records.py`, `desk/importer.py` | The company's records, and bringing in new ones |
 | `desk/inbox.py` | Reads the shared mailbox and sends replies |
 | `desk/store.py` | Run history |
 | `data/` | Made-up vendors, orders and paid invoices |
 | `samples/` | The sample invoices and Excel files |
 | `public/`, `templates/` | The screens |
-| `tests/` | Checks the decisions, deliveries, logins, imports, inbox and helper without the AI |
+| `tests/` | Checks the decisions, deliveries, logins, imports, inbox, export and helper without the AI |
 
 ## Run it on a laptop
 

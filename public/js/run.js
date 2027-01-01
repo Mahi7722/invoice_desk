@@ -115,6 +115,7 @@ export class RunView {
     this.#settle(run, false);
     await this.shown;
     if (this.closed) return;
+    run = this.run; // Someone may have answered or paid while the paper was still loading.
     this.#marks(run);
     const now = stateOf(run.decision);
     this.viewer.stamp(now, run.audit.find((a) => a.what.startsWith(STATUS[now].word))?.at || run.at, false);

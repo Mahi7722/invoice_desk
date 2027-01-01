@@ -1,8 +1,9 @@
 // Every past run: four totals and the full list.
-import { h, swap, getJSON, inr, shortInr, count, many, when, shortDay, stateOf, stateTag } from "/js/dom.js";
+import { h, swap, icon, getJSON, inr, shortInr, count, many, when, shortDay, stateOf, stateTag } from "/js/dom.js";
 
 const share = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const sum = (rows, key) => rows.reduce((t, r) => t + (r[key] || 0), 0);
+const money = (rows, key) => sum(rows.filter((r) => (r.currency || "INR") === "INR"), key);
 
 export async function dashboard(root, start = "all") {
   const { runs, lasting } = await getJSON("/api/runs");
@@ -21,8 +22,8 @@ export async function dashboard(root, start = "all") {
   const figs = h("dl", { class: "figs four" },
     figure("Invoices checked", count(runs.length), `${(sum(runs, "seconds") / runs.length).toFixed(1)} s each on average`),
     figure("Approved automatically", `${share(alone.length, runs.length)}%`, `${count(alone.length)} of ${count(runs.length)}`),
-    figure("To pay", shortInr(sum(owed, "paid")), owed.length ? `${many(owed.length, "invoice")}${owed[0].pay_by ? `, next due ${shortDay(owed[0].pay_by)}` : ""}` : null),
-    figure("Held back", shortInr(sum([...waiting, ...no], "total")), waiting.length + no.length ? [[waiting.length, "waiting"], [no.length, "rejected"]].filter(([n]) => n).map(([n, w]) => `${count(n)} ${w}`).join(", ") : null));
+    figure("To pay", shortInr(money(owed, "paid")), owed.length ? `${many(owed.length, "invoice")}${owed[0].pay_by ? `, next due ${shortDay(owed[0].pay_by)}` : ""}` : null),
+    figure("Held back", shortInr(money([...waiting, ...no], "total")), waiting.length + no.length ? [[waiting.length, "waiting"], [no.length, "rejected"]].filter(([n]) => n).map(([n, w]) => `${count(n)} ${w}`).join(", ") : null));
 
   const sets = { all: runs, review: waiting.filter((r) => stateOf(r) === "review"), counting: waiting.filter((r) => stateOf(r) === "waiting"), owed, paid: settled, rejected: no };
   let pick = sets[start] ? start : "all", words = "";
@@ -30,8 +31,12 @@ export async function dashboard(root, start = "all") {
   const chips = [["all", "All"], ["review", "Needs review"], ["counting", "On hold"], ["owed", "To pay"], ["paid", "Paid"], ["rejected", "Rejected"]].map(([id, label]) =>
     h("button", { class: "chip", type: "button", "aria-pressed": String(id === pick), onclick: (e) => { pick = id; chips.forEach((c) => c.setAttribute("aria-pressed", String(c === e.currentTarget))); draw(); } }, `${label} ${count(sets[id].length)}`));
   const find = h("input", { class: "find", type: "search", placeholder: "Find a vendor or invoice number", "aria-label": "Find a vendor or invoice number", oninput: (e) => { words = e.target.value.trim().toLowerCase(); draw(); } });
+  // Downloads what's on screen: the same filter and the same search.
+  const save = h("a", { class: "btn", download: "" }, icon("download"), "Export to Excel");
   const draw = () => {
+    save.href = `/api/runs/export?show=${pick}&find=${encodeURIComponent(words)}`;
     const rows = sets[pick].filter((r) => (!words || `${r.vendor} ${r.invoice_number} ${r.name} ${r.from || ""}`.toLowerCase().includes(words)));
+    save.hidden = !rows.length;
     swap(table, rows.length ? rows.map((r) => {
       const link = `#/run/${r.id}`;
       return h("tr", { class: "go", onclick: () => { location.hash = link; } },
@@ -43,7 +48,7 @@ export async function dashboard(root, start = "all") {
     }) : h("tr", {}, h("td", { colspan: 6, class: "soft" }, "No runs match. Clear the search or pick another filter.")));
   };
   draw();
-  swap(page, top, note, figs, h("div", { class: "filters" }, chips, find),
+  swap(page, top, note, figs, h("div", { class: "filters" }, chips, find, save),
     h("div", { class: "scroll" }, h("table", { class: "ledger" }, h("caption", { class: "visually-hidden" }, "Every invoice checked"), h("thead", {}, h("tr", {}, h("th", {}, "Invoice"), h("th", { class: "num" }, "Total"), ["Decision", "Reason", "Payment", "Checked"].map((t) => h("th", {}, t)))), table)));
   if (start !== "all") page.querySelector(".filters").scrollIntoView({ block: "start" });
 }

@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, session, stream_with_context
 from werkzeug.exceptions import HTTPException
 
-from desk import helper, importer, inbox, people, reader, records, warehouse
+from desk import export, helper, importer, inbox, people, reader, records, warehouse
 from desk.pipeline import after_a_count, answer, mark_paid, process, summary_of, undo_paid
 from desk.records import Book
 from desk.rules import PLAIN_RULES
@@ -181,7 +181,7 @@ def today():
     counting = [r for r in runs if r["status"] == "review" and r["issue"] == "not_received"]
     owed = sorted((r for r in runs if r["status"] == "approved" and not r.get("paid_on")), key=lambda r: r.get("pay_by") or "9999")
     paid = [r for r in runs if r.get("paid_on")]
-    total = lambda rows, key: round(sum(r.get(key) or 0 for r in rows), 2)
+    total = lambda rows, key: round(sum(r.get(key) or 0 for r in rows if export.in_rupees(r)), 2)
     return jsonify(inbox=inbox_view((history.get_value("inbox") or {}).get("problem") if inbox.connected() else None), records=records_brief(book), checked=len(runs),
                    waiting={"count": len(waiting), "total": total(waiting, "total"), "rows": waiting[:3]}, counting={"count": len(counting), "total": total(counting, "total")},
                    owed={"count": len(owed), "total": total(owed, "paid"), "rows": owed[:3]}, paid={"count": len(paid), "total": total(paid, "paid")})
@@ -368,6 +368,13 @@ def start_run():
 @app.get("/api/runs")
 def list_runs():
     return jsonify(runs=history.summaries(), lasting=history.lasting)
+
+
+@app.get("/api/runs/export")
+def export_runs():
+    """The dashboard's rows as an Excel file. It follows the filter and the search on screen."""
+    data, name = export.as_file(history.summaries(), request.args.get("show", "all"), request.args.get("find", "")[:100])
+    return Response(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 def with_reply(run):

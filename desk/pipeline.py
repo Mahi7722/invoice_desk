@@ -98,9 +98,9 @@ def ledger_for(run, book, history):
 def summary_of(run):
     d, f = run["decision"], run.get("fields") or {}
     return {"id": run["id"], "at": run["at"], "source": run["source"], "name": run["name"], "order": run.get("order_id"), "vendor": run.get("vendor_name") or f.get("vendor_name"), "invoice_number": f.get("invoice_number"),
-            "total": f.get("total"), "currency": f.get("currency", "INR"), "status": d["status"], "issue": d["issue"], "label": d["label"], "by": d["by"], "seconds": run["seconds"],
+            "invoice_date": f.get("invoice_date"), "total": f.get("total"), "currency": f.get("currency", "INR"), "status": d["status"], "issue": d["issue"], "label": d["label"], "by": d["by"], "seconds": run["seconds"],
             "paid": (d.get("pay") or {}).get("amount"), "question": d.get("question"),
-            "pay_by": (d.get("pay") or {}).get("by"), "paid_on": (run.get("payment") or {}).get("paid_on"), "from": (run.get("mail") or {}).get("name")}
+            "pay_by": (d.get("pay") or {}).get("by"), "paid_on": (run.get("payment") or {}).get("paid_on"), "reference": (run.get("payment") or {}).get("reference"), "from": (run.get("mail") or {}).get("name")}
 
 
 def ledger_entry(run, ctx):
